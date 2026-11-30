@@ -2,9 +2,15 @@ import streamlit as st
 from google import genai
 from google.genai import types
 
-def get_gemini():
+def llamar_ia(contenido):
     api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
-    return genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key)
+    for modelo in ["gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"]:
+        try:
+            return client.models.generate_content(model=modelo, contents=contenido)
+        except Exception:
+            continue
+    return client.models.generate_content(model="gemini-3-flash-preview", contents=contenido)
 
 def mostrar_modulo1(supabase, user):
     st.title("📦 Módulo 1: Pedido, Clasificación IA y Pre-Costeo")
@@ -31,12 +37,8 @@ def mostrar_modulo1(supabase, user):
             else:
                 with st.spinner("🤖 Analizando fracción TIGIE y NOMs..."):
                     try:
-                        client = get_gemini()
                         prompt_sc = f"Eres clasificador arancelario en México. Analiza esta Sales Confirmation (Info extra: {desc_manual}). Indica: 1) Resumen de productos/valores, 2) Fracción arancelaria TIGIE sugerida y % IGI, 3) NOMs de etiquetado aplicables y datos obligatorios en español, 4) Permisos previos o RRNA."
-                        resp = client.models.generate_content(
-                            model="gemini-3.0-flash",
-                            contents=[types.Part.from_bytes(data=archivo_sc.getvalue(), mime_type=archivo_sc.type), prompt_sc]
-                        )
+                        resp = llamar_ia([types.Part.from_bytes(data=archivo_sc.getvalue(), mime_type=archivo_sc.type), prompt_sc])
                         prov_obj = prov_map[prov_sel]
                         supabase.table("importaciones").insert({
                             "referencia": ref_input, "proveedor_id": prov_obj["id"], "regimen": regimen_sel,
@@ -65,12 +67,8 @@ def mostrar_modulo1(supabase, user):
         archivo_etiq = st.file_uploader("Sube previo de etiqueta (Imagen o PDF)", type=["png", "jpg", "jpeg", "pdf"], key="etiq_up")
         if st.button("🤖 Revisar Etiqueta con IA", use_container_width=True) and archivo_etiq:
             with st.spinner("🤖 Auditando etiqueta..."):
-                client = get_gemini()
                 prompt_e = f"Audita esta etiqueta para aduana México según este dictamen: {op.get('analisis_clasificacion_ia')}. Indica si CUMPLE o TIENE OBSERVACIONES, revisa datos obligatorios (importador, RFC, origen, contenido) y qué corregir."
-                resp_e = client.models.generate_content(
-                    model="gemini-3.0-flash",
-                    contents=[types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e]
-                )
+                resp_e = llamar_ia([types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e])
                 supabase.table("importaciones").update({"revision_etiqueta_ia": resp_e.text}).eq("id", op["id"]).execute()
                 st.rerun()
 
