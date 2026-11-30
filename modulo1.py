@@ -4,13 +4,19 @@ from google.genai import types
 
 def llamar_ia(contenido):
     api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
-    client = genai.Client(api_key=api_key)
-    for modelo in ["gemini-3-flash-preview", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"]:
+    for version in ["v1beta", "v1"]:
         try:
-            return client.models.generate_content(model=modelo, contents=contenido)
+            client = genai.Client(api_key=api_key, http_options={"api_version": version})
+            modelos = [m.name for m in client.models.list() if "gemini" in m.name and "embedding" not in m.name and "imagen" not in m.name]
+            preferidos = [m for m in modelos if "flash" in m] + modelos
+            for mod in preferidos:
+                try:
+                    return client.models.generate_content(model=mod, contents=contenido)
+                except Exception:
+                    continue
         except Exception:
             continue
-    return client.models.generate_content(model="gemini-3-flash-preview", contents=contenido)
+    raise RuntimeError("No se encontró un modelo activo en tu API Key. Revisa tu llave en Google AI Studio.")
 
 def mostrar_modulo1(supabase, user):
     st.title("📦 Módulo 1: Pedido, Clasificación IA y Pre-Costeo")
