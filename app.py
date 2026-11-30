@@ -1,8 +1,7 @@
 import streamlit as st
 import pandas as pd
 from supabase import create_client, Client
-from google import genai
-from google.genai import types
+from modulo1 import mostrar_modulo1
 
 st.set_page_config(page_title="Dashboard Logística y ComExt", page_icon="🚢", layout="wide")
 
@@ -10,10 +9,6 @@ def get_supabase() -> Client:
     url = str(st.secrets["SUPABASE_URL"]).strip().strip('"').strip("'")
     key = str(st.secrets["SUPABASE_KEY"]).strip().strip('"').strip("'")
     return create_client(url, key)
-
-def get_gemini():
-    api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
-    return genai.Client(api_key=api_key)
 
 supabase = get_supabase()
 
@@ -114,120 +109,7 @@ elif opcion == "🏢 Catálogo de Proveedores":
 
 # --- 3. MÓDULO 1 ---
 elif opcion == "📦 Módulo 1: Pedido, Clasificación y Pre-Costeo":
-    st.title("📦 Módulo 1: Pedido, Clasificación IA y Pre-Costeo")
-    provs_db = supabase.table("proveedores").select("id, razon_social, moneda_pago").execute()
-    if not provs_db.data:
-        st.warning("⚠️ Da de alta un proveedor primero.")
-        st.stop()
-
-    tab_nueva, tab_gestion = st.tabs(["➕ 1. Analizar Sales Confirmation", "🔍 2. Revisar Etiqueta e Impuestos"])
-
-    with tab_nueva:
-        prov_map = {f"{p['razon_social']} ({p['moneda_pago']})": p for p in provs_db.data}
-        c1, c2, c3, c4 = st.columns(4)
-        ref_input = c1.text_input("Folio Pedido *", placeholder="IMP-2026-001").strip().upper()
-        prov_sel = c2.selectbox("Proveedor *", list(prov_map.keys()))
-        regimen_sel = c3.selectbox("Régimen", ["DEFINITIVA", "TEMPORAL"])
-        incoterm_sel = c4.selectbox("Incoterm", ["EXW", "FOB", "FCA", "CIF", "CPT", "DDP"])
-        desc_manual = st.text_area("Descripción o uso del producto (opcional):")
-        archivo_sc = st.file_uploader("📄 Sube Sales Confirmation (PDF o Imagen) *", type=["pdf", "png", "jpg", "jpeg"])
-
-        if st.button("🤖 Analizar Sales Confirmation y Guardar", type="primary", use_container_width=True):
-            if not ref_input or not archivo_sc:
-                st.error("⚠️ Ingresa Folio y sube la Sales Confirmation.")
-            else:
-                with st.spinner("🤖 Analizando fracción TIGIE y NOMs..."):
-                    try:
-                        client = get_gemini()
-                        prompt_sc = f"Eres clasificador arancelario en México. Analiza esta Sales Confirmation (Info extra: {desc_manual}). Indica: 1) Resumen de productos/valores, 2) Fracción arancelaria TIGIE sugerida y % IGI, 3) NOMs de etiquetado aplicables y datos obligatorios en español, 4) Permisos previos o RRNA."
-                        resp = client.models.generate_content(
-                            model="gemini-2.5-flash",
-                            contents=[types.Part.from_bytes(data=archivo_sc.getvalue(), mime_type=archivo_sc.type), prompt_sc]
-                        )
-                        prov_obj = prov_map[prov_sel]
-                        supabase.table("importaciones").insert({
-                            "referencia": ref_input, "proveedor_id": prov_obj["id"], "regimen": regimen_sel,
-                            "incoterm": incoterm_sel, "moneda": prov_obj["moneda_pago"],
-                            "productos_descripcion": desc_manual, "analisis_clasificacion_ia": resp.text,
-                            "etiqueta_aprobada": False, "estatus_modulo1": "EN REVISIÓN DE ETIQUETA",
-                            "creado_por": user["usuario"]
-                        }).execute()
-                        st.success(f"✅ Pedido {ref_input} guardado.")
-                        st.markdown(resp.text)
-                    except Exception as e:
-                        st.error(f"❌ Error: {e}")
-with tab_gestion:
-        ords_db = supabase.table("importaciones").select("*").order("id", desc=True).execute()
-        if not ords_db.data:
-            st.info("No hay pedidos registrados aún.")
-        else:
-            ord_map = {f"{o['referencia']} — [{o['estatus_modulo1']}]": o for o in ords_db.data}
-            op = ord_map[st.selectbox("Selecciona operación:", list(ord_map.keys()))]
-            with st.expander("📄 Ver Dictamen de Clasificación y NOMs"):
-                st.markdown(op.get("analisis_clasificacion_ia") or "")
-
-            st.subheader("🏷️ Paso A: Validación de Previo de Etiqueta")
-            archivo_etiq = st.file_uploader("Sube previo de etiqueta (Imagen o PDF)", type=["png", "jpg", "jpeg", "pdf"], key="etiq_up")
-            if st.button("🤖 Revisar Etiqueta con IA", use_container_width=True) and archivo_etiq:
-                with st.spinner("🤖 Auditando etiqueta..."):
-                    client = get_gemini()
-                    prompt_e = f"Audita esta etiqueta para aduana México según este dictamen: {op.get('analisis_clasificacion_ia')}. Indica si CUMPLE o TIENE OBSERVACIONES, revisa datos obligatorios (importador, RFC, origen, contenido) y qué corregir."
-                    resp_e = client.models.generate_content(
-                        model="gemini-2.5-flash",
-                        contents=[types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e]
-                    )
-                    supabase.table("importaciones").update({"revision_etiqueta_ia": resp_e.text}).eq("id", op["id"]).execute()
-                    st.rerun()
-
-            if op.get("revision_etiqueta_ia"):
-                st.info(op["revision_etiqueta_ia"])
-
-            st.divider()
-            if op.get("etiqueta_aprobada"):
-                st.success("🔓 CANDADO LIBERADO: Etiqueta y Clasificación Aprobadas.")
-            else:
-                st.warning("🔒 CANDADO ACTIVO: La Administradora debe aprobar la etiqueta para habilitar el pre-costeo.")
-                if user["rol"] == "ADMIN" and st.button("✅ APROBAR ETIQUETA Y CONTINUAR", type="primary"):
-                    supabase.table("importaciones").update({"etiqueta_aprobada": True, "estatus_modulo1": "LISTO PARA PRE-COSTEO"}).eq("id", op["id"]).execute()
-                    st.rerun()
-
-            if op.get("etiqueta_aprobada"):
-                st.divider()
-                st.subheader("🧮 Paso B: Documentos y Cálculo de Impuestos Estimados")
-                c1, c2, c3 = st.columns(3)
-                c1.file_uploader("1. Factura Comercial", type=["pdf", "png", "jpg"], key="f1")
-                c2.file_uploader("2. Packing List", type=["pdf", "png", "jpg"], key="f2")
-                c3.file_uploader("3. Factura de Flete", type=["pdf", "png", "jpg"], key="f3")
-
-                with st.form("form_impuestos"):
-                    v1, v2, v3, v4 = st.columns(4)
-                    val_merc = v1.number_input(f"Valor Mercancía ({op['moneda']})", min_value=0.0, value=float(op.get("valor_mercancia_ext") or 0.0))
-                    val_flete = v2.number_input(f"Flete ({op['moneda']})", min_value=0.0, value=float(op.get("flete_ext") or 0.0))
-                    val_seg = v3.number_input(f"Seguro ({op['moneda']})", min_value=0.0, value=float(op.get("seguro_ext") or 0.0))
-                    val_otros = v4.number_input(f"Otros Incrementables ({op['moneda']})", min_value=0.0, value=float(op.get("otros_incrementables_ext") or 0.0))
-                    t1, t2 = st.columns(2)
-                    tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
-                    tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
-
-                    if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
-                        va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
-                        igi = va_mxn * (tasa_igi / 100.0)
-                        dta = va_mxn * 0.008
-                        prv = 340.0
-                        iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
-                        total = igi + dta + prv + iva
-                        supabase.table("importaciones").update({
-                            "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
-                            "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
-                            "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
-                        }).eq("id", op["id"]).execute()
-                        st.success(f"### 💵 Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
-                        m1, m2, m3, m4, m5 = st.columns(5)
-                        m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
-                        m2.metric("IGI", f"${igi:,.2f}")
-                        m3.metric("DTA", f"${dta:,.2f}")
-                        m4.metric("PRV", f"${prv:,.2f}")
-                        m5.metric("IVA", f"${iva:,.2f}")
+    mostrar_modulo1(supabase, user)
 
 # --- 4. MÓDULO 2 ---
 elif opcion == "📑 Módulo 2: Despacho y Auditoría":
@@ -274,4 +156,4 @@ elif opcion == "🔐 Administración de Usuarios":
                         st.rerun()
                     if b2.button("✅ Reactivar"):
                         supabase.table("usuarios").update({"activo": True}).eq("usuario", u_sel).execute()
-                        st.rerun()                        
+                        st.rerun()
