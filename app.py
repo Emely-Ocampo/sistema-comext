@@ -156,8 +156,7 @@ elif opcion == "📦 Módulo 1: Pedido, Clasificación y Pre-Costeo":
                         st.markdown(resp.text)
                     except Exception as e:
                         st.error(f"❌ Error: {e}")
-
-    with tab_gestion:
+with tab_gestion:
         ords_db = supabase.table("importaciones").select("*").order("id", desc=True).execute()
         if not ords_db.data:
             st.info("No hay pedidos registrados aún.")
@@ -185,3 +184,94 @@ elif opcion == "📦 Módulo 1: Pedido, Clasificación y Pre-Costeo":
 
             st.divider()
             if op.get("etiqueta_aprobada"):
+                st.success("🔓 CANDADO LIBERADO: Etiqueta y Clasificación Aprobadas.")
+            else:
+                st.warning("🔒 CANDADO ACTIVO: La Administradora debe aprobar la etiqueta para habilitar el pre-costeo.")
+                if user["rol"] == "ADMIN" and st.button("✅ APROBAR ETIQUETA Y CONTINUAR", type="primary"):
+                    supabase.table("importaciones").update({"etiqueta_aprobada": True, "estatus_modulo1": "LISTO PARA PRE-COSTEO"}).eq("id", op["id"]).execute()
+                    st.rerun()
+
+            if op.get("etiqueta_aprobada"):
+                st.divider()
+                st.subheader("🧮 Paso B: Documentos y Cálculo de Impuestos Estimados")
+                c1, c2, c3 = st.columns(3)
+                c1.file_uploader("1. Factura Comercial", type=["pdf", "png", "jpg"], key="f1")
+                c2.file_uploader("2. Packing List", type=["pdf", "png", "jpg"], key="f2")
+                c3.file_uploader("3. Factura de Flete", type=["pdf", "png", "jpg"], key="f3")
+
+                with st.form("form_impuestos"):
+                    v1, v2, v3, v4 = st.columns(4)
+                    val_merc = v1.number_input(f"Valor Mercancía ({op['moneda']})", min_value=0.0, value=float(op.get("valor_mercancia_ext") or 0.0))
+                    val_flete = v2.number_input(f"Flete ({op['moneda']})", min_value=0.0, value=float(op.get("flete_ext") or 0.0))
+                    val_seg = v3.number_input(f"Seguro ({op['moneda']})", min_value=0.0, value=float(op.get("seguro_ext") or 0.0))
+                    val_otros = v4.number_input(f"Otros Incrementables ({op['moneda']})", min_value=0.0, value=float(op.get("otros_incrementables_ext") or 0.0))
+                    t1, t2 = st.columns(2)
+                    tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
+                    tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
+
+                    if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
+                        va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
+                        igi = va_mxn * (tasa_igi / 100.0)
+                        dta = va_mxn * 0.008
+                        prv = 340.0
+                        iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
+                        total = igi + dta + prv + iva
+                        supabase.table("importaciones").update({
+                            "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
+                            "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
+                            "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
+                        }).eq("id", op["id"]).execute()
+                        st.success(f"### 💵 Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
+                        m1, m2, m3, m4, m5 = st.columns(5)
+                        m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
+                        m2.metric("IGI", f"${igi:,.2f}")
+                        m3.metric("DTA", f"${dta:,.2f}")
+                        m4.metric("PRV", f"${prv:,.2f}")
+                        m5.metric("IVA", f"${iva:,.2f}")
+
+# --- 4. MÓDULO 2 ---
+elif opcion == "📑 Módulo 2: Despacho y Auditoría":
+    st.title("📑 Módulo 2: Expediente Aduanal y Auditoría")
+    st.info("🚧 Siguiente fase: Carga de Pedimento, COVE, BL y auditoría de faltantes.")
+
+# --- 5. MÓDULO 3 ---
+elif opcion == "💰 Módulo 3: Prorrateo y Costo Real":
+    st.title("💰 Módulo 3: Prorrateo Automático (Landed Cost)")
+    if user["rol"] != "ADMIN":
+        st.error("🔒 Candado exclusivo para Administradora.")
+    else:
+        st.info("🚧 Fase final: Cálculo automático de costo real por SKU.")
+
+# --- 6. USUARIOS ---
+elif opcion == "🔐 Administración de Usuarios":
+    st.title("🔐 Control de Usuarios y Permisos")
+    if user["rol"] != "ADMIN":
+        st.error("🔒 Solo la Administradora puede gestionar usuarios.")
+    else:
+        col_izq, col_der = st.columns([1, 1.5])
+        with col_izq:
+            with st.form("nuevo_usuario", clear_on_submit=True):
+                n_nombre = st.text_input("Nombre completo")
+                n_user = st.text_input("Usuario").strip().lower()
+                n_pass = st.text_input("Contraseña", type="password")
+                n_rol = st.selectbox("Rol", ["OPERATIVO", "ADMIN"])
+                if st.form_submit_button("Crear Usuario", use_container_width=True) and n_nombre and n_user and n_pass:
+                    try:
+                        supabase.table("usuarios").insert({"usuario": n_user, "password": n_pass, "nombre": n_nombre, "rol": n_rol, "activo": True}).execute()
+                        st.success(f"✅ Usuario '{n_user}' creado.")
+                        st.rerun()
+                    except Exception:
+                        st.error("⚠️ Usuario ya existe.")
+        with col_der:
+            u_db = supabase.table("usuarios").select("id, usuario, nombre, rol, activo").order("id").execute()
+            if u_db.data:
+                st.dataframe(pd.DataFrame(u_db.data), use_container_width=True, hide_index=True)
+                u_sel = st.selectbox("Usuario:", [u["usuario"] for u in u_db.data if u["usuario"] != "emely"])
+                if u_sel:
+                    b1, b2 = st.columns(2)
+                    if b1.button("🚫 Suspender"):
+                        supabase.table("usuarios").update({"activo": False}).eq("usuario", u_sel).execute()
+                        st.rerun()
+                    if b2.button("✅ Reactivar"):
+                        supabase.table("usuarios").update({"activo": True}).eq("usuario", u_sel).execute()
+                        st.rerun()                        
