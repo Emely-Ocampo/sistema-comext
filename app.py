@@ -28,7 +28,7 @@ if not st.session_state.autenticado:
             if st.form_submit_button("Ingresar al Sistema", use_container_width=True):
                 res = supabase.table("usuarios").select("*").eq("usuario", user_input).eq("password", pass_input).execute()
                 if res.data and len(res.data) > 0:
-                    user_db = res.data
+                    user_db = res.data[0])
                     if not user_db["activo"]:
                         st.error("🚫 Cuenta suspendida. Contacta a la Administradora.")
                     else:
