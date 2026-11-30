@@ -4,16 +4,13 @@ from supabase import create_client, Client
 
 st.set_page_config(page_title="Dashboard Logística y ComExt", page_icon="🚢", layout="wide")
 
-# --- CONEXIÓN A BASE DE DATOS SUPABASE ---
-@st.cache_resource
-def init_supabase() -> Client:
-    raw_url = str(st.secrets["SUPABASE_URL"]).strip().strip('"').strip("'")
-    raw_key = str(st.secrets["SUPABASE_KEY"]).strip().strip('"').strip("'")
-    if not raw_url.startswith("https://"):
-        raw_url = "https://" + raw_url.lstrip("http://").lstrip("/")
-    return create_client(raw_url, raw_key)
+# --- CONEXIÓN DIRECTA A SUPABASE ---
+def get_supabase() -> Client:
+    url = str(st.secrets["SUPABASE_URL"]).strip().strip('"').strip("'")
+    key = str(st.secrets["SUPABASE_KEY"]).strip().strip('"').strip("'")
+    return create_client(url, key)
 
-supabase = init_supabase()
+supabase = get_supabase()
 
 # Inicializar sesión
 if "autenticado" not in st.session_state:
