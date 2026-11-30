@@ -1,4 +1,4 @@
-python
+
 import streamlit as st
 
 # Configuración de la página
