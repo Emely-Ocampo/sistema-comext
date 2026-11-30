@@ -34,7 +34,7 @@ def mostrar_modulo1(supabase, user):
                         client = get_gemini()
                         prompt_sc = f"Eres clasificador arancelario en México. Analiza esta Sales Confirmation (Info extra: {desc_manual}). Indica: 1) Resumen de productos/valores, 2) Fracción arancelaria TIGIE sugerida y % IGI, 3) NOMs de etiquetado aplicables y datos obligatorios en español, 4) Permisos previos o RRNA."
                         resp = client.models.generate_content(
-                            model="gemini-2.5-flash",
+                            model="gemini-3.0-flash",
                             contents=[types.Part.from_bytes(data=archivo_sc.getvalue(), mime_type=archivo_sc.type), prompt_sc]
                         )
                         prov_obj = prov_map[prov_sel]
@@ -68,7 +68,7 @@ def mostrar_modulo1(supabase, user):
                 client = get_gemini()
                 prompt_e = f"Audita esta etiqueta para aduana México según este dictamen: {op.get('analisis_clasificacion_ia')}. Indica si CUMPLE o TIENE OBSERVACIONES, revisa datos obligatorios (importador, RFC, origen, contenido) y qué corregir."
                 resp_e = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.0-flash",
                     contents=[types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e]
                 )
                 supabase.table("importaciones").update({"revision_etiqueta_ia": resp_e.text}).eq("id", op["id"]).execute()
