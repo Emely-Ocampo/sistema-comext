@@ -7,9 +7,11 @@ st.set_page_config(page_title="Dashboard Logística y ComExt", page_icon="🚢",
 # --- CONEXIÓN A BASE DE DATOS SUPABASE ---
 @st.cache_resource
 def init_supabase() -> Client:
-    url = st.secrets["SUPABASE_URL"]
-    key = st.secrets["SUPABASE_KEY"]
-    return create_client(url, key)
+    raw_url = str(st.secrets["SUPABASE_URL"]).strip().strip('"').strip("'")
+    raw_key = str(st.secrets["SUPABASE_KEY"]).strip().strip('"').strip("'")
+    if not raw_url.startswith("https://"):
+        raw_url = "https://" + raw_url.lstrip("http://").lstrip("/")
+    return create_client(raw_url, raw_key)
 
 supabase = init_supabase()
 
@@ -31,7 +33,7 @@ if not st.session_state.autenticado:
             
             if submit:
                 res = supabase.table("usuarios").select("*").eq("usuario", user_input).eq("password", pass_input).execute()
-                if res.data:
+                if res.data and len(res.data) > 0:
                     user_db = res.data[0]
                     if not user_db["activo"]:
                         st.error("🚫 Tu cuenta está suspendida. Contacta a la Administradora.")
