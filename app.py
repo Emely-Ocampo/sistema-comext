@@ -1,14 +1,20 @@
 import streamlit as st
 import pandas as pd
 from supabase import create_client, Client
+from google import genai
+from google.genai import types
 
 st.set_page_config(page_title="Dashboard Logística y ComExt", page_icon="🚢", layout="wide")
 
-# --- CONEXIÓN DIRECTA A SUPABASE ---
+# --- CONEXIONES A SUPABASE Y GEMINI IA ---
 def get_supabase() -> Client:
     url = str(st.secrets["SUPABASE_URL"]).strip().strip('"').strip("'")
     key = str(st.secrets["SUPABASE_KEY"]).strip().strip('"').strip("'")
     return create_client(url, key)
+
+def get_gemini():
+    api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
+    return genai.Client(api_key=api_key)
 
 supabase = get_supabase()
 
@@ -31,7 +37,7 @@ if not st.session_state.autenticado:
             if submit:
                 res = supabase.table("usuarios").select("*").eq("usuario", user_input).eq("password", pass_input).execute()
                 if res.data and len(res.data) > 0:
-                    user_db = res.data[0]
+                    user_db = res.data
                     if not user_db["activo"]:
                         st.error("🚫 Tu cuenta está suspendida. Contacta a la Administradora.")
                     else:
@@ -71,18 +77,26 @@ with st.sidebar:
 # --- 1. TABLERO GENERAL ---
 if opcion == "📊 Tablero General":
     st.title("📊 Dashboard de Operaciones de Importación")
-    st.success("✅ Conectado en tiempo real a tu base de datos en la nube.")
+    st.success("✅ Conectado en tiempo real a tu base de datos e Inteligencia Artificial.")
     
     provs = supabase.table("proveedores").select("id").execute()
+    imps = supabase.table("importaciones").select("*").execute()
+    
     col1, col2, col3 = st.columns(3)
     col1.metric("Proveedores Registrados", len(provs.data))
-    col2.metric("Importaciones Activas", 0)
-    col3.metric("Expedientes Auditados", 0)
+    col2.metric("Importaciones Activas", len(imps.data))
+    aprobadas = len([i for i in imps.data if i.get("etiqueta_aprobada")])
+    col3.metric("Con Etiqueta/Clasificación Aprobada", aprobadas)
+
+    if imps.data:
+        st.subheader("📋 Resumen de Órdenes de Importación")
+        df_imp = pd.DataFrame(imps.data)
+        cols = ["referencia", "regimen", "incoterm", "moneda", "estatus_modulo1", "etiqueta_aprobada", "impuestos_estimados_mxn"]
+        st.dataframe(df_imp[cols], use_container_width=True, hide_index=True)
 
 # --- 2. CATÁLOGO DE PROVEEDORES ---
 elif opcion == "🏢 Catálogo de Proveedores":
     st.title("🏢 Catálogo de Proveedores Extranjeros")
-    
     tab1, tab2 = st.tabs(["📋 Lista de Proveedores", "➕ Registrar Nuevo Proveedor"])
     
     with tab1:
@@ -92,7 +106,7 @@ elif opcion == "🏢 Catálogo de Proveedores":
             columnas_ver = ["razon_social", "tax_id_vat", "pais", "direccion_completa", "banco_nombre", "cuenta_iban", "codigo_swift", "moneda_pago"]
             st.dataframe(df[columnas_ver], use_container_width=True, hide_index=True)
         else:
-            st.info("Aún no tienes proveedores registrados. Ve a la pestaña 'Registrar Nuevo Proveedor' para dar de alta el primero.")
+            st.info("Aún no tienes proveedores registrados.")
 
     with tab2:
         st.subheader("Alta de Proveedor Internacional")
@@ -101,7 +115,6 @@ elif opcion == "🏢 Catálogo de Proveedores":
             razon = c1.text_input("Nombre o Razón Social *")
             tax_id = c2.text_input("RFC / Tax ID / VAT *")
             pais = c3.text_input("País de Origen *")
-            
             direccion = st.text_input("Dirección Completa (Calle, Ciudad, Estado, CP) *")
             
             st.markdown("##### 🏦 Datos Bancarios para Pagos Internacionales")
@@ -111,88 +124,70 @@ elif opcion == "🏢 Catálogo de Proveedores":
             swift = b3.text_input("Código SWIFT / BIC *")
             moneda = b4.selectbox("Moneda de Pago", ["USD", "EUR", "CNY", "MXN", "CAD"])
             
-            guardar = st.form_submit_button("💾 Guardar Proveedor en Base de Datos", use_container_width=True)
-            if guardar:
+            if st.form_submit_button("💾 Guardar Proveedor en Base de Datos", use_container_width=True):
                 if razon and tax_id and pais and direccion and banco and cuenta and swift:
-                    nuevo_prov = {
-                        "razon_social": razon,
-                        "tax_id_vat": tax_id,
-                        "pais": pais,
-                        "direccion_completa": direccion,
-                        "banco_nombre": banco,
-                        "cuenta_iban": cuenta,
-                        "codigo_swift": swift,
-                        "moneda_pago": moneda,
+                    supabase.table("proveedores").insert({
+                        "razon_social": razon, "tax_id_vat": tax_id, "pais": pais,
+                        "direccion_completa": direccion, "banco_nombre": banco,
+                        "cuenta_iban": cuenta, "codigo_swift": swift, "moneda_pago": moneda,
                         "creado_por": user["usuario"]
-                    }
-                    supabase.table("proveedores").insert(nuevo_prov).execute()
+                    }).execute()
                     st.success(f"✅ Proveedor '{razon}' guardado correctamente.")
                     st.rerun()
                 else:
                     st.error("⚠️ Por favor llena todos los campos marcados con *.")
 
-# --- 3. MÓDULO 1 ---
+# --- 3. MÓDULO 1: PEDIDO, CLASIFICACIÓN IA, ETIQUETADO Y PRE-COSTEO ---
 elif opcion == "📦 Módulo 1: Pedido, Clasificación y Pre-Costeo":
-    st.title("📦 Módulo 1: Sales Confirmation, Etiquetado e Impuestos Previos")
-    st.info("🚧 Siguiente fase de desarrollo: Aquí conectaremos la IA para leer Sales Confirmations y revisar etiquetas.")
+    st.title("📦 Módulo 1: Abastecimiento, Cumplimiento IA y Pre-Liquidación")
+    
+    provs_db = supabase.table("proveedores").select("id, razon_social, moneda_pago").execute()
+    if not provs_db.data:
+        st.warning("⚠️ Primero debes dar de alta al menos un proveedor en el 'Catálogo de Proveedores'.")
+        st.stop()
 
-# --- 4. MÓDULO 2 ---
-elif opcion == "📑 Módulo 2: Despacho y Auditoría":
-    st.title("📑 Módulo 2: Expediente Aduanal y Auditoría")
-    st.info("🚧 Fase 3 de desarrollo: Carga de Pedimento, COVE, BL y auditoría de faltantes.")
+    tab_nueva, tab_gestion = st.tabs(["➕ 1. Crear Pedido y Analizar Sales Confirmation", "🔍 2. Revisión de Etiqueta y Cálculo de Impuestos"])
 
-# --- 5. MÓDULO 3 ---
-elif opcion == "💰 Módulo 3: Prorrateo y Costo Real":
-    st.title("💰 Módulo 3: Prorrateo Automático (Landed Cost)")
-    if user["rol"] != "ADMIN":
-        st.error("🔒 Acceso denegado: Este módulo tiene candado exclusivo para la Administradora.")
-    else:
-        st.info("🚧 Fase 4 de desarrollo: Cálculo automático de costo real por producto.")
+    # PESTAÑA 1: CREAR PEDIDO + IA SALES CONFIRMATION
+    with tab_nueva:
+        st.subheader("Registro de Pedido Internacional y Clasificación Arancelaria IA")
+        prov_map = {f"{p['razon_social']} ({p['moneda_pago']})": p for p in provs_db.data}
+        
+        c1, c2, c3, c4 = st.columns(4)
+        ref_input = c1.text_input("Folio / Referencia del Pedido *", placeholder="Ej. IMP-2026-001").strip().upper()
+        prov_sel = c2.selectbox("Proveedor Extranjero *", list(prov_map.keys()))
+        regimen_sel = c3.selectbox("Régimen Aduanero", ["DEFINITIVA", "TEMPORAL"])
+        incoterm_sel = c4.selectbox("Incoterm Pactado", ["EXW", "FOB", "FCA", "CIF", "CPT", "DDP"])
+        
+        desc_manual = st.text_area("Descripción adicional o uso del producto (opcional, ayuda a afinar la fracción arancelaria):")
+        archivo_sc = st.file_uploader("📄 Sube la Sales Confirmation (PDF o Imagen JPG/PNG) *", type=["pdf", "png", "jpg", "jpeg"])
 
-# --- 6. ADMINISTRACIÓN DE USUARIOS ---
-elif opcion == "🔐 Administración de Usuarios":
-    st.title("🔐 Control de Usuarios y Permisos")
-    if user["rol"] != "ADMIN":
-        st.error("🔒 Solo la Administradora puede autorizar o crear nuevos usuarios.")
-    else:
-        col_izq, col_der = st.columns([1, 1.5])
-        with col_izq:
-            st.subheader("➕ Autorizar Nuevo Usuario")
-            with st.form("nuevo_usuario", clear_on_submit=True):
-                n_nombre = st.text_input("Nombre completo")
-                n_user = st.text_input("Usuario para iniciar sesión (sin espacios)").strip().lower()
-                n_pass = st.text_input("Contraseña asignada", type="password")
-                n_rol = st.selectbox("Nivel de acceso (Candado)", ["OPERATIVO", "ADMIN"])
-                if st.form_submit_button("Crear Usuario", use_container_width=True):
-                    if n_nombre and n_user and n_pass:
-                        try:
-                            supabase.table("usuarios").insert({
-                                "usuario": n_user,
-                                "password": n_pass,
-                                "nombre": n_nombre,
-                                "rol": n_rol,
-                                "activo": True
-                            }).execute()
-                            st.success(f"✅ Usuario '{n_user}' creado con éxito.")
-                            st.rerun()
-                        except Exception:
-                            st.error("⚠️ Ese nombre de usuario ya existe.")
-                    else:
-                        st.warning("Llena todos los campos.")
-        with col_der:
-            st.subheader("👥 Usuarios Registrados")
-            usuarios_db = supabase.table("usuarios").select("id, usuario, nombre, rol, activo").order("id").execute()
-            if usuarios_db.data:
-                df_u = pd.DataFrame(usuarios_db.data)
-                st.dataframe(df_u, use_container_width=True, hide_index=True)
-                
-                st.markdown("##### Bloquear / Activar acceso de un usuario")
-                user_sel = st.selectbox("Selecciona usuario:", [u["usuario"] for u in usuarios_db.data if u["usuario"] != "emely"])
-                if user_sel:
-                    c_btn1, c_btn2 = st.columns(2)
-                    if c_btn1.button("🚫 Suspender Acceso"):
-                        supabase.table("usuarios").update({"activo": False}).eq("usuario", user_sel).execute()
-                        st.rerun()
-                    if c_btn2.button("✅ Reactivar Acceso"):
-                        supabase.table("usuarios").update({"activo": True}).eq("usuario", user_sel).execute()
-                        st.rerun()
+        if st.button("🤖 Analizar Sales Confirmation y Guardar Pedido", type="primary", use_container_width=True):
+            if not ref_input or not archivo_sc:
+                st.error("⚠️ Ingresa una Referencia y sube el archivo de la Sales Confirmation.")
+            else:
+                with st.spinner("🤖 La Inteligencia Artificial está leyendo tu Sales Confirmation y analizando fracciones TIGIE y NOMs..."):
+                    try:
+                        client = get_gemini()
+                        file_bytes = archivo_sc.getvalue()
+                        mime = archivo_sc.type
+                        
+                        prompt_sc = f"""
+                        Eres un experto clasificador arancelario y especialista en Comercio Exterior en México (LIGIE / TIGIE, Ley Aduanera y NOMs).
+                        Analiza esta Sales Confirmation. Información adicional del importador: {desc_manual}.
+                        
+                        Responde de forma estructurada y clara en español con estos 4 puntos:
+                        1. **Resumen del Pedido:** Productos detectados, cantidades, valor total y moneda.
+                        2. **Clasificación Arancelaria Sugerida (TIGIE 8 dígitos + NICO):** Indica la fracción sugerida, su descripción y el porcentaje aproximado de IGI (arancel general o preferencia T-MEC si aplica).
+                        3. **Normas Oficiales Mexicanas (NOMs) de Etiquetado:** Indica qué NOM aplica (ej. NOM-050-SCFI, NOM-004-SE, NOM-024-SCFI, etc.) y enlista los **datos exactos obligatorios** que debe llevar la etiqueta comercial en español para pasar aduana sin multa.
+                        4. **Permisos Previos / RRNA:** Indica si requiere algún padrón sectorial, permiso previo (COFEPRIS, SE, SEMARNAT) o certificado de origen.
+                        """
+                        
+                        response = client.models.generate_content(
+                            model="gemini-2.5-flash",
+                            contents=[
+                                types.Part.from_bytes(data=file_bytes, mime_type=mime),
+                                prompt_sc
+                            ]
+                        )
+                        resultado_ia = response.text
