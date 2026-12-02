@@ -4,48 +4,6 @@ import streamlit as st
 from datetime import datetime
 from google import genai
 from google.genai import types
-
-def llamar_ia(contenido):
-    api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
-    for version in ["v1beta", "v1"]:
-        try:
-            client = genai.Client(api_key=api_key, http_options={"api_version": version})
-            modelos = [m.name for m in client.models.list() if "gemini" in m.name and "embedding" not in m.name and "imagen" not in m.name]
-            preferidos = [m for m in modelos if "flash" in m] + modelos
-            for mod in preferidos:
-                try:
-                    return client.models.generate_content(model=mod, contents=contenido)
-                except Exception:
-                    continue
-        except Exception:
-            continue
-    raise RuntimeError("No se encontró un modelo activo en tu API Key. Revisa tu llave en Google AI Studio.")
-
-def preparar_archivo_para_ia(archivo):
-    nombre = archivo.name.lower()
-    if nombre.endswith((".xlsx", ".xls")):
-        hojas = pd.read_excel(io.BytesIO(archivo.getvalue()), sheet_name=None)
-        texto_excel = []
-        for nombre_hoja, df in hojas.items():
-            df_limpio = df.dropna(how="all").dropna(axis=1, how="all")
-            texto_excel.append(f"--- HOJA DE EXCEL: {nombre_hoja} ---\n{df_limpio.to_csv(index=False)}")
-        return "\n\n".join(texto_excel)
-    return types.Part.from_bytes(data=archivo.getvalue(), mime_type=archivo.type)
-
-def generar_folio_siguiente(supabase):
-    anio = datetime.now().year
-    prefijo = f"IMP-{anio}-"
-    res = supabase.table("importaciones").select("referencia").like("referencia", f"{prefijo}%").execute()
-    max_num = 0
-    for r in (res.data or []):
-        try:
-            num = int(r["referencia"].replace(prefijo, ""))
-            if num > max_num:
-                max_num = num
-        except ValueError:
-            continue
-    return f"{prefijo}{max_num + 1:03d}"
-
 def mostrar_modulo1(supabase, user):
     st.title("📦 Módulo 1: Pedido, Clasificación IA y Pre-Costeo")
     provs_db = supabase.table("proveedores").select("id, razon_social, moneda_pago").execute()
@@ -63,7 +21,7 @@ def mostrar_modulo1(supabase, user):
         prov_sel = c2.selectbox("Proveedor *", list(prov_map.keys()))
         regimen_sel = c3.selectbox("Régimen", ["DEFINITIVA", "TEMPORAL"])
         incoterm_sel = c4.selectbox("Incoterm", ["EXW", "FOB", "FCA", "CIF", "CPT", "DDP"])
-        desc_manual = st.text_area("Descripción técnica, material o uso del producto (opcional pero recomendado):")
+        desc_manual = st.text_area("Descripción técnica, material o uso del producto (opcional):")
         archivo_sc = st.file_uploader(
             "📄 Sube Sales Confirmation (Excel, PDF o Imagen) *",
             type=["xlsx", "xls", "pdf", "png", "jpg", "jpeg"]
@@ -73,57 +31,47 @@ def mostrar_modulo1(supabase, user):
             if not archivo_sc:
                 st.error("⚠️ Sube la Sales Confirmation antes de continuar.")
             else:
-                with st.spinner("🤖 Analizando partidas, fracciones TIGIE y agrupación por NOMs..."):
+                with st.spinner("🌐 Consultando DOF / SNICE en tiempo real y analizando partidas..."):
                     try:
                         folio_final = generar_folio_siguiente(supabase)
                         contenido_doc = preparar_archivo_para_ia(archivo_sc)
                         prompt_sc = f"""Eres especialista senior en Clasificación Arancelaria y Normas Oficiales Mexicanas (NOMs) para aduanas en México.
-Analiza esta Sales Confirmation (Contexto adicional del usuario: {desc_manual or 'Ninguno'}).
+USA OBLIGATORIAMENTE TU HERRAMIENTA DE BÚSQUEDA EN INTERNET EN TIEMPO REAL para verificar las tasas vigentes del IGI (incluyendo decretos y reformas recientes publicadas en el Diario Oficial de la Federación DOF y SNICE, como incrementos arancelarios vigentes de 25% a 35% o 50% en sectores sensibles como juguetes, artículos festivos, textiles, calzado, acero, etc.) y las NOMs vigentes.
+
+Analiza esta Sales Confirmation (Contexto adicional: {desc_manual or 'Ninguno'}).
 
 Estructura tu dictamen obligatoriamente en estas 4 secciones claras:
 
 ### 1. 📋 Desglose Detallado por Partida / Producto
-Presenta una tabla en Markdown con TODAS las partidas del documento incluyendo:
-- No. Partida / SKU
-- Descripción Comercial y Material
-- Cantidad y Unidad
-- Precio Unitario y Valor Total
-- Fracción Arancelaria TIGIE (8 dígitos) + NICO (10 dígitos) sugerida
-- % IGI (Arancel)
-- NOM de Etiquetado aplicable
-- RRNA / Permisos previos (si aplica)
+Tabla en Markdown con TODAS las partidas: No., SKU, Descripción y Material, Cantidad y Unidad, Precio Unitario, Valor Total, Fracción TIGIE (8 dígitos) + NICO (10 dígitos), % IGI VIGENTE (verificado en DOF/SNICE), NOM de Etiquetado y RRNA/Permisos.
 
 ### 2. 📦 Agrupación por Fracción Arancelaria (Para Pedimento)
-Agrupa todos los productos/partidas que comparten exactamente la misma fracción arancelaria TIGIE. Para cada fracción indica:
-- **Fracción TIGIE + NICO** y su descripción legal
-- Lista de partidas/productos incluidos en esa fracción
-- **Suma total de unidades/peso** y **Valor total agrupado** en moneda de factura
-- % IGI y RRNA aplicables al grupo
+Agrupa los productos que comparten la misma fracción TIGIE indicando: Fracción + NICO, descripción legal, partidas incluidas, suma total de unidades/peso, valor total agrupado, % IGI vigente y RRNA.
 
 ### 3. 🏷️ Agrupación por Norma Oficial Mexicana (NOM) de Etiquetado
-Agrupa los productos que se cubren con la misma NOM de información comercial/etiquetado (ej. NOM-004-SE, NOM-050-SCFI, NOM-024-SCFI, etc., o Exentos). Para cada grupo de NOM indica:
-- **NOM aplicable**
-- Lista de partidas/productos cubiertos por esta misma norma
-- **Checklist exacto de datos obligatorios en español** que debe llevar la etiqueta para este grupo
+Agrupa los productos cubiertos por la misma NOM indicando: NOM aplicable, partidas incluidas y checklist exacto de datos obligatorios en español.
 
-### 4. ⚠️ Observaciones Críticas y Alertas Aduanales
-Señala discrepancias, posibles RRNA (padrón sectorial, avisos automáticos, precios estimados) o recomendaciones antes del embarque."""
+### 4. ⚠️ Observaciones Críticas y Sustento Legal Vigente
+Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala cualquier alerta aduanal."""
 
-                        resp = llamar_ia([contenido_doc, prompt_sc])
+                        resp, fuentes = llamar_ia([contenido_doc, prompt_sc])
+                        texto_final = resp.text
+                        if fuentes:
+                            texto_final += "\n\n---\n**🌐 Fuentes consultadas en tiempo real (DOF / SNICE):**\n" + "\n".join(f"- {f}" for f in fuentes)
+
                         prov_obj = prov_map[prov_sel]
                         supabase.table("importaciones").insert({
                             "referencia": folio_final, "proveedor_id": prov_obj["id"], "regimen": regimen_sel,
                             "incoterm": incoterm_sel, "moneda": prov_obj["moneda_pago"],
-                            "productos_descripcion": desc_manual, "analisis_clasificacion_ia": resp.text,
+                            "productos_descripcion": desc_manual, "analisis_clasificacion_ia": texto_final,
                             "etiqueta_aprobada": False, "estatus_modulo1": "EN REVISIÓN DE ETIQUETA",
                             "creado_por": user["usuario"]
                         }).execute()
-                        st.success(f"✅ Pedido **{folio_final}** analizado y guardado automáticamente.")
-                        st.markdown(resp.text)
+                        st.success(f"✅ Pedido **{folio_final}** analizado con leyes vigentes y guardado.")
+                        st.markdown(texto_final)
                     except Exception as e:
                         st.error(f"❌ Error al procesar el archivo: {e}")
-
-    with tab_gestion:
+                        with tab_gestion:
         ords_db = supabase.table("importaciones").select("*").order("id", desc=True).execute()
         if not ords_db.data:
             st.info("No hay pedidos registrados aún.")
@@ -137,9 +85,9 @@ Señala discrepancias, posibles RRNA (padrón sectorial, avisos automáticos, pr
         st.subheader("🏷️ Paso A: Validación de Previo de Etiqueta")
         archivo_etiq = st.file_uploader("Sube previo de etiqueta (Imagen o PDF)", type=["png", "jpg", "jpeg", "pdf"], key="etiq_up")
         if st.button("🤖 Revisar Etiqueta con IA", use_container_width=True) and archivo_etiq:
-            with st.spinner("🤖 Auditando etiqueta..."):
-                prompt_e = f"Audita esta etiqueta para aduana México según este dictamen: {op.get('analisis_clasificacion_ia')}. Indica si CUMPLE o TIENE OBSERVACIONES, revisa datos obligatorios (importador, RFC, origen, contenido, instrucciones) y qué corregir."
-                resp_e = llamar_ia([types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e])
+            with st.spinner("🌐 Auditando etiqueta contra NOMs vigentes..."):
+                prompt_e = f"Audita esta etiqueta para aduana México según este dictamen: {op.get('analisis_clasificacion_ia')}. Verifica las NOMs vigentes en internet y señala si CUMPLE o TIENE OBSERVACIONES, revisando datos obligatorios (importador, RFC, origen, contenido, instrucciones en español) y qué corregir."
+                resp_e, _ = llamar_ia([types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e])
                 supabase.table("importaciones").update({"revision_etiqueta_ia": resp_e.text}).eq("id", op["id"]).execute()
                 st.rerun()
 
@@ -171,7 +119,8 @@ Señala discrepancias, posibles RRNA (padrón sectorial, avisos automáticos, pr
                 val_otros = v4.number_input(f"Otros Incrementables ({op['moneda']})", min_value=0.0, value=float(op.get("otros_incrementables_ext") or 0.0))
                 t1, t2 = st.columns(2)
                 tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
-tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
+                tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
+
                 if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
                     va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
                     igi = va_mxn * (tasa_igi / 100.0)
