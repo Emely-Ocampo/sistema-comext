@@ -2,3 +2,5 @@ streamlit
 pandas
 supabase
 google-genai
+openpyxl
+xlrd
