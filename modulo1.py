@@ -1,4 +1,5 @@
 import streamlit as st
+from datetime import datetime
 from google import genai
 from google.genai import types
 
@@ -18,6 +19,20 @@ def llamar_ia(contenido):
             continue
     raise RuntimeError("No se encontró un modelo activo en tu API Key. Revisa tu llave en Google AI Studio.")
 
+def generar_folio_siguiente(supabase):
+    anio = datetime.now().year
+    prefijo = f"IMP-{anio}-"
+    res = supabase.table("importaciones").select("referencia").like("referencia", f"{prefijo}%").execute()
+    max_num = 0
+    for r in (res.data or []):
+        try:
+            num = int(r["referencia"].replace(prefijo, ""))
+            if num > max_num:
+                max_num = num
+        except ValueError:
+            continue
+    return f"{prefijo}{max_num + 1:03d}"
+
 def mostrar_modulo1(supabase, user):
     st.title("📦 Módulo 1: Pedido, Clasificación IA y Pre-Costeo")
     provs_db = supabase.table("proveedores").select("id, razon_social, moneda_pago").execute()
@@ -29,8 +44,9 @@ def mostrar_modulo1(supabase, user):
 
     with tab_nueva:
         prov_map = {f"{p['razon_social']} ({p['moneda_pago']})": p for p in provs_db.data}
+        folio_auto = generar_folio_siguiente(supabase)
         c1, c2, c3, c4 = st.columns(4)
-        ref_input = c1.text_input("Folio Pedido *", placeholder="IMP-2026-001").strip().upper()
+        ref_input = c1.text_input("Folio Pedido (Automático)", value=folio_auto, disabled=True)
         prov_sel = c2.selectbox("Proveedor *", list(prov_map.keys()))
         regimen_sel = c3.selectbox("Régimen", ["DEFINITIVA", "TEMPORAL"])
         incoterm_sel = c4.selectbox("Incoterm", ["EXW", "FOB", "FCA", "CIF", "CPT", "DDP"])
@@ -38,22 +54,23 @@ def mostrar_modulo1(supabase, user):
         archivo_sc = st.file_uploader("📄 Sube Sales Confirmation (PDF o Imagen) *", type=["pdf", "png", "jpg", "jpeg"])
 
         if st.button("🤖 Analizar Sales Confirmation y Guardar", type="primary", use_container_width=True):
-            if not ref_input or not archivo_sc:
-                st.error("⚠️ Ingresa Folio y sube la Sales Confirmation.")
+            if not archivo_sc:
+                st.error("⚠️ Sube la Sales Confirmation antes de continuar.")
             else:
                 with st.spinner("🤖 Analizando fracción TIGIE y NOMs..."):
                     try:
+                        folio_final = generar_folio_siguiente(supabase)
                         prompt_sc = f"Eres clasificador arancelario en México. Analiza esta Sales Confirmation (Info extra: {desc_manual}). Indica: 1) Resumen de productos/valores, 2) Fracción arancelaria TIGIE sugerida y % IGI, 3) NOMs de etiquetado aplicables y datos obligatorios en español, 4) Permisos previos o RRNA."
                         resp = llamar_ia([types.Part.from_bytes(data=archivo_sc.getvalue(), mime_type=archivo_sc.type), prompt_sc])
                         prov_obj = prov_map[prov_sel]
                         supabase.table("importaciones").insert({
-                            "referencia": ref_input, "proveedor_id": prov_obj["id"], "regimen": regimen_sel,
+                            "referencia": folio_final, "proveedor_id": prov_obj["id"], "regimen": regimen_sel,
                             "incoterm": incoterm_sel, "moneda": prov_obj["moneda_pago"],
                             "productos_descripcion": desc_manual, "analisis_clasificacion_ia": resp.text,
                             "etiqueta_aprobada": False, "estatus_modulo1": "EN REVISIÓN DE ETIQUETA",
                             "creado_por": user["usuario"]
                         }).execute()
-                        st.success(f"✅ Pedido {ref_input} guardado.")
+                        st.success(f"✅ Pedido **{folio_final}** guardado automáticamente.")
                         st.markdown(resp.text)
                     except Exception as e:
                         st.error(f"❌ Error: {e}")
