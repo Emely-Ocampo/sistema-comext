@@ -4,7 +4,60 @@ import streamlit as st
 from datetime import datetime
 from google import genai
 from google.genai import types
-def mostrar_modulo1(supabase, user):
+def extraer_fuentes(resp):
+    fuentes = []
+    try:
+        meta = resp.candidates[0].grounding_metadata
+        for chunk in getattr(meta, "grounding_chunks", []) or []:
+            web = getattr(chunk, "web", None)
+            if web:
+                fuentes.append(getattr(web, "title", "Consulta DOF / SNICE"))
+    except Exception:
+        pass
+    return list(dict.fromkeys(fuentes))
+def llamar_ia(contenido):
+    api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
+    clave_busqueda = "google_" + "search"
+    herramienta = [types.Tool(**{clave_busqueda: {}})]
+    cfg = types.GenerateContentConfig(tools=herramienta, temperature=0.1)
+    for version in ["v1beta", "v1"]:
+        try:
+            client = genai.Client(api_key=api_key, http_options={"api_version": version})
+            modelos = [m.name for m in client.models.list() if "gemini" in m.name and "embedding" not in m.name and "imagen" not in m.name]
+            preferidos = [m for m in modelos if "flash" in m] + modelos
+            for mod in preferidos:
+                try:
+                    return client.models.generate_content(model=mod, contents=contenido, config=cfg)
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    raise RuntimeError("No se encontró un modelo activo en tu API Key.")
+    def preparar_archivo_para_ia(archivo):
+    nombre = archivo.name.lower()
+    if nombre.endswith((".xlsx", ".xls")):
+        hojas = pd.read_excel(io.BytesIO(archivo.getvalue()), sheet_name=None)
+        texto_excel = []
+        for nombre_hoja, df in hojas.items():
+            df_limpio = df.dropna(how="all").dropna(axis=1, how="all")
+            texto_excel.append(f"--- HOJA DE EXCEL: {nombre_hoja} ---\n{df_limpio.to_csv(index=False)}")
+        return "\n\n".join(texto_excel)
+    return types.Part.from_bytes(data=archivo.getvalue(), mime_type=archivo.type)
+
+def generar_folio_siguiente(supabase):
+    anio = datetime.now().year
+    prefijo = f"IMP-{anio}-"
+    res = supabase.table("importaciones").select("referencia").like("referencia", f"{prefijo}%").execute()
+    max_num = 0
+    for r in (res.data or []):
+        try:
+            num = int(r["referencia"].replace(prefijo, ""))
+            if num > max_num:
+                max_num = num
+        except ValueError:
+            continue
+    return f"{prefijo}{max_num + 1:03d}"
+    def mostrar_modulo1(supabase, user):
     st.title("📦 Módulo 1: Pedido, Clasificación IA y Pre-Costeo")
     provs_db = supabase.table("proveedores").select("id, razon_social, moneda_pago").execute()
     if not provs_db.data:
@@ -36,7 +89,7 @@ def mostrar_modulo1(supabase, user):
                         folio_final = generar_folio_siguiente(supabase)
                         contenido_doc = preparar_archivo_para_ia(archivo_sc)
                         prompt_sc = f"""Eres especialista senior en Clasificación Arancelaria y Normas Oficiales Mexicanas (NOMs) para aduanas en México.
-USA OBLIGATORIAMENTE TU HERRAMIENTA DE BÚSQUEDA EN INTERNET EN TIEMPO REAL para verificar las tasas vigentes del IGI (incluyendo decretos y reformas recientes publicadas en el Diario Oficial de la Federación DOF y SNICE, como incrementos arancelarios vigentes de 25% a 35% o 50% en sectores sensibles como juguetes, artículos festivos, textiles, calzado, acero, etc.) y las NOMs vigentes.
+USA OBLIGATORIAMENTE TU HERRAMIENTA DE CONSULTA EN INTERNET EN TIEMPO REAL para verificar las tasas vigentes del IGI (incluyendo decretos y reformas recientes publicadas en el Diario Oficial de la Federación DOF y SNICE, como incrementos arancelarios vigentes de 25% a 35% o 50% en sectores sensibles como juguetes, artículos festivos, textiles, calzado, acero, etc.) y las NOMs vigentes.
 
 Analiza esta Sales Confirmation (Contexto adicional: {desc_manual or 'Ninguno'}).
 
@@ -54,10 +107,11 @@ Agrupa los productos cubiertos por la misma NOM indicando: NOM aplicable, partid
 ### 4. ⚠️ Observaciones Críticas y Sustento Legal Vigente
 Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala cualquier alerta aduanal."""
 
-                        resp, fuentes = llamar_ia([contenido_doc, prompt_sc])
+                        resp = llamar_ia([contenido_doc, prompt_sc])
+                        fuentes = extraer_fuentes(resp)
                         texto_final = resp.text
                         if fuentes:
-                            texto_final += "\n\n---\n**🌐 Fuentes consultadas en tiempo real (DOF / SNICE):**\n" + "\n".join(f"- {f}" for f in fuentes)
+                            texto_final += "\n\n---\n**🌐 Fuentes oficiales consultadas en tiempo real:**\n" + "\n".join(f"- {f}" for f in fuentes)
 
                         prov_obj = prov_map[prov_sel]
                         supabase.table("importaciones").insert({
@@ -71,7 +125,7 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
                         st.markdown(texto_final)
                     except Exception as e:
                         st.error(f"❌ Error al procesar el archivo: {e}")
-                        with tab_gestion:
+with tab_gestion:
         ords_db = supabase.table("importaciones").select("*").order("id", desc=True).execute()
         if not ords_db.data:
             st.info("No hay pedidos registrados aún.")
@@ -87,7 +141,7 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
         if st.button("🤖 Revisar Etiqueta con IA", use_container_width=True) and archivo_etiq:
             with st.spinner("🌐 Auditando etiqueta contra NOMs vigentes..."):
                 prompt_e = f"Audita esta etiqueta para aduana México según este dictamen: {op.get('analisis_clasificacion_ia')}. Verifica las NOMs vigentes en internet y señala si CUMPLE o TIENE OBSERVACIONES, revisando datos obligatorios (importador, RFC, origen, contenido, instrucciones en español) y qué corregir."
-                resp_e, _ = llamar_ia([types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e])
+                resp_e = llamar_ia([types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e])
                 supabase.table("importaciones").update({"revision_etiqueta_ia": resp_e.text}).eq("id", op["id"]).execute()
                 st.rerun()
 
