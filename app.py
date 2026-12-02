@@ -64,7 +64,7 @@ with st.sidebar:
 if opcion == "📊 Tablero General":
     st.title("📊 Dashboard de Operaciones de Importación")
     provs = supabase.table("proveedores").select("id").execute()
-    imps = supabase.table("importaciones").select("*").execute()
+    imps = supabase.table("importaciones").select("*").order("id").execute()
     c1, c2, c3 = st.columns(3)
     c1.metric("Proveedores Registrados", len(provs.data))
     c2.metric("Importaciones Activas", len(imps.data))
@@ -72,6 +72,15 @@ if opcion == "📊 Tablero General":
     if imps.data:
         df_imp = pd.DataFrame(imps.data)
         st.dataframe(df_imp[["referencia", "regimen", "incoterm", "moneda", "estatus_modulo1", "etiqueta_aprobada", "impuestos_estimados_mxn"]], use_container_width=True, hide_index=True)
+        if user["rol"] == "ADMIN":
+            with st.expander("🗑️ Administrar / Eliminar Referencias de Prueba"):
+                refs = [i["referencia"] for i in imps.data]
+                col_del1, col_del2 = st.columns([2, 1])
+                ref_borrar = col_del1.selectbox("Selecciona la referencia a eliminar:", refs)
+                if col_del2.button("🗑️ Eliminar Pedido", type="primary", use_container_width=True):
+                    supabase.table("importaciones").delete().eq("referencia", ref_borrar).execute()
+                    st.success(f"✅ Referencia {ref_borrar} eliminada.")
+                    st.rerun()
 
 # --- 2. PROVEEDORES ---
 elif opcion == "🏢 Catálogo de Proveedores":
