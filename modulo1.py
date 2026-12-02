@@ -174,8 +174,7 @@ with tab_gestion:
                 t1, t2 = st.columns(2)
                 tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
                 tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
-
-                if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
+    if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
                     va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
                     igi = va_mxn * (tasa_igi / 100.0)
                     dta = va_mxn * 0.008
