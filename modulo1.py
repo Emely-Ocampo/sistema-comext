@@ -96,7 +96,7 @@ def mostrar_modulo1(supabase, user):
 USA OBLIGATORIAMENTE TU HERRAMIENTA DE CONSULTA EN INTERNET EN TIEMPO REAL para verificar las tasas vigentes del IGI (incluyendo decretos y reformas recientes publicadas en el Diario Oficial de la Federación DOF y SNICE, como incrementos arancelarios vigentes de 25% a 35% o 50% en sectores sensibles como juguetes, artículos festivos, textiles, calzado, acero, etc.) y las NOMs vigentes.
 
 Analiza esta Sales Confirmation (Contexto adicional: {desc_manual or 'Ninguno'}).
-
+IMPORTANTE DE FORMATO: NO incluyas corchetes ni números de referencia como [1.5] dentro del texto ni dentro de las celdas de las tablas; deja las referencias únicamente al final.
 Estructura tu dictamen obligatoriamente en estas 4 secciones claras:
 
 ### 1. 📋 Desglose Detallado por Partida / Producto
