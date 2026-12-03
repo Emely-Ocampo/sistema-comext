@@ -4,6 +4,7 @@ import streamlit as st
 from datetime import datetime
 from google import genai
 from google.genai import types
+
 def extraer_fuentes(resp):
     fuentes = []
     try:
@@ -15,6 +16,7 @@ def extraer_fuentes(resp):
     except Exception:
         pass
     return list(dict.fromkeys(fuentes))
+
 def llamar_ia(contenido):
     api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
     clave_busqueda = "google_" + "search"
@@ -33,7 +35,8 @@ def llamar_ia(contenido):
         except Exception:
             continue
     raise RuntimeError("No se encontró un modelo activo en tu API Key.")
-    def preparar_archivo_para_ia(archivo):
+
+def preparar_archivo_para_ia(archivo):
     nombre = archivo.name.lower()
     if nombre.endswith((".xlsx", ".xls")):
         hojas = pd.read_excel(io.BytesIO(archivo.getvalue()), sheet_name=None)
@@ -57,7 +60,8 @@ def generar_folio_siguiente(supabase):
         except ValueError:
             continue
     return f"{prefijo}{max_num + 1:03d}"
-    def mostrar_modulo1(supabase, user):
+
+def mostrar_modulo1(supabase, user):
     st.title("📦 Módulo 1: Pedido, Clasificación IA y Pre-Costeo")
     provs_db = supabase.table("proveedores").select("id, razon_social, moneda_pago").execute()
     if not provs_db.data:
@@ -125,7 +129,8 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
                         st.markdown(texto_final)
                     except Exception as e:
                         st.error(f"❌ Error al procesar el archivo: {e}")
-with tab_gestion:
+
+    with tab_gestion:
         ords_db = supabase.table("importaciones").select("*").order("id", desc=True).execute()
         if not ords_db.data:
             st.info("No hay pedidos registrados aún.")
@@ -153,7 +158,7 @@ with tab_gestion:
             st.success("🔓 CANDADO LIBERADO: Etiqueta y Clasificación Aprobadas.")
         else:
             st.warning("🔒 CANDADO ACTIVO: La Administradora debe aprobar la etiqueta para habilitar el pre-costeo.")
-        if user["rol"] == "ADMIN" and st.button("✅ APROBAR ETIQUETA Y CONTINUAR", type="primary"):
+            if user["rol"] == "ADMIN" and st.button("✅ APROBAR ETIQUETA Y CONTINUAR", type="primary"):
                 supabase.table("importaciones").update({"etiqueta_aprobada": True, "estatus_modulo1": "LISTO PARA PRE-COSTEO"}).eq("id", op["id"]).execute()
                 st.rerun()
 
@@ -174,7 +179,8 @@ with tab_gestion:
                 t1, t2 = st.columns(2)
                 tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
                 tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
-    if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
+
+                if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
                     va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
                     igi = va_mxn * (tasa_igi / 100.0)
                     dta = va_mxn * 0.008
