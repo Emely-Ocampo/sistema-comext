@@ -28,31 +28,26 @@ def llamar_ia(contenido):
     herramienta = [types.Tool(**{clave_busqueda: {}})]
     cfg = types.GenerateContentConfig(tools=herramienta, temperature=0.1)
     client = genai.Client(api_key=api_key)
-    ultimo_error = ""
-    for mod in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]:
+    errores = []
+    for mod in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
         try:
             return client.models.generate_content(model=mod, contents=contenido, config=cfg)
         except Exception as e:
-            ultimo_error = str(e)
-            continue
-    raise RuntimeError(f"Detalle de Gemini API: {ultimo_error}")
+            errores.append(f"{mod}: {e}")
+    raise RuntimeError(" | ".join(errores))
+
 def llamar_ia_vision(contenido):
     api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
     cfg = types.GenerateContentConfig(temperature=0.1)
-    for version in ["v1beta", "v1"]:
+    client = genai.Client(api_key=api_key)
+    errores = []
+    for mod in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
         try:
-            client = genai.Client(api_key=api_key, http_options={"api_version": version})
-            modelos = [m.name for m in client.models.list() if "gemini" in m.name and "embedding" not in m.name and "imagen" not in m.name]
-            preferidos = [m for m in modelos if "flash" in m] + modelos
-            for mod in preferidos:
-                try:
-                    return client.models.generate_content(model=mod, contents=contenido, config=cfg)
-                except Exception:
-                    continue
-        except Exception:
-            continue
-    raise RuntimeError("Cuota por minuto llena, espera 60 segundos.")
-def preparar_archivo_para_ia(archivo):
+            return client.models.generate_content(model=mod, contents=contenido, config=cfg)
+        except Exception as e:
+            errores.append(f"{mod}: {e}")
+    raise RuntimeError(" | ".join(errores))
+   def preparar_archivo_para_ia(archivo): 
     nombre = archivo.name.lower()
     if nombre.endswith((".xlsx", ".xls")):
         hojas = pd.read_excel(io.BytesIO(archivo.getvalue()), sheet_name=None)
