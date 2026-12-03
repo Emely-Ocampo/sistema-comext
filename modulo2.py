@@ -56,7 +56,7 @@ def mostrar_modulo2(supabase, user):
 
     with st.expander("🤖 Ver Requerimientos de Permisos / NOMs detectados en Módulo 1", expanded=True):
         st.markdown(op.get("analisis_clasificacion_ia") or "Sin dictamen previo.")
-      st.divider()
+    st.divider()
     st.subheader("2️⃣ Checklist Inteligente del Expediente (Múltiples archivos y opción N/A)")
     docs_db = supabase.table("expediente_documentos").select("*").eq("importacion_id", op["id"]).execute().data or []
 
