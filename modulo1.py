@@ -145,13 +145,8 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
             st.markdown(op.get("analisis_clasificacion_ia") or "")
 
         st.subheader("🏷️ Paso A: Validación de Previo de Etiqueta")
-        archivos_etiq = st.file_uploader(
-            "Sube los previos de etiqueta de todos los productos (Imágenes o PDFs, sin límite de cantidad)",
-            type=["png", "jpg", "jpeg", "pdf"],
-            accept_multiple_files=True,
-            key="etiq_up"
-        )
-       if st.button("🤖 Revisar Todas las Etiquetas con IA", use_container_width=True) and archivos_etiq:
+        archivos_etiq = st.file_uploader("Sube los previos de etiqueta de todos los productos (Imágenes o PDFs, sin límite de cantidad)", type=["png", "jpg", "jpeg", "pdf"], accept_multiple_files=True, key="etiq_up")
+        if st.button("🤖 Revisar Todas las Etiquetas con IA", use_container_width=True) and archivos_etiq:
             barra = st.progress(0, text="Iniciando revisión de etiquetas...")
             resultados_etiq = []
             for idx, f in enumerate(archivos_etiq):
