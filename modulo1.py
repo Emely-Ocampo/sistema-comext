@@ -48,15 +48,15 @@ def llamar_ia_vision(contenido):
             errores.append(f"{mod}: {e}")
     raise RuntimeError(" | ".join(errores))
    def preparar_archivo_para_ia(archivo): 
-    nombre = archivo.name.lower()
-    if nombre.endswith((".xlsx", ".xls")):
-        hojas = pd.read_excel(io.BytesIO(archivo.getvalue()), sheet_name=None)
-        texto_excel = []
-        for nombre_hoja, df in hojas.items():
-            df_limpio = df.dropna(how="all").dropna(axis=1, how="all")
-            texto_excel.append(f"--- HOJA DE EXCEL: {nombre_hoja} ---\n{df_limpio.to_csv(index=False)}")
-        return "\n\n".join(texto_excel)
-    return types.Part.from_bytes(data=archivo.getvalue(), mime_type=archivo.type)
+        nombre = archivo.name.lower()
+        if nombre.endswith((".xlsx", ".xls")):
+            hojas = pd.read_excel(io.BytesIO(archivo.getvalue()), sheet_name=None)
+            texto_excel = []
+            for nombre_hoja, df in hojas.items():
+                df_limpio = df.dropna(how="all").dropna(axis=1, how="all")
+                texto_excel.append(f"--- HOJA DE EXCEL: {nombre_hoja} ---\n{df_limpio.to_csv(index=False)}")
+            return "\n\n".join(texto_excel)
+        return types.Part.from_bytes(data=archivo.getvalue(), mime_type=archivo.type)
 
 def generar_folio_siguiente(supabase):
     anio = datetime.now().year
