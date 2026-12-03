@@ -1,5 +1,7 @@
 import io
 from PIL import Image
+import gc
+import fitz
 import pandas as pd
 import streamlit as st
 from datetime import datetime
@@ -149,33 +151,40 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
             accept_multiple_files=True,
             key="etiq_up"
         )
-        if st.button("🤖 Revisar Todas las Etiquetas con IA", use_container_width=True) and archivos_etiq:
+       if st.button("🤖 Revisar Todas las Etiquetas con IA", use_container_width=True) and archivos_etiq:
             barra = st.progress(0, text="Iniciando revisión de etiquetas...")
             resultados_etiq = []
             for idx, f in enumerate(archivos_etiq):
                 barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
                 try:
-                    if f.type.startswith("image/"):
-                        img = Image.open(io.BytesIO(f.getvalue())).convert("RGB")
-                        img.thumbnail((1400, 1400))
+                    partes_archivo = []
+                    if f.name.lower().endswith(".pdf"):
+                        doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
+                        for num_pag in range(min(len(doc_pdf), 4)):
+                            pix = doc_pdf[num_pag].get_pixmap(dpi=150)
+                            partes_archivo.append(types.Part.from_bytes(data=pix.tobytes("jpeg", jpg_quality=80), mime_type="image/jpeg"))
+                        doc_pdf.close()
+                    else:
+                        img = Image.open(f).convert("RGB")
+                        img.thumbnail((1500, 1500))
                         buf = io.BytesIO()
                         img.save(buf, format="JPEG", quality=80)
-                        parte_archivo = types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")
-                    else:
-                        parte_archivo = types.Part.from_bytes(data=f.getvalue(), mime_type=f.type)
+                        partes_archivo.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
 
-                    prompt_e = f"""Eres auditor experto en Normas Oficiales Mexicanas (NOMs) de etiquetado comercial para aduana en México.
+                    prompt_e = f"""Eres auditor experto en Normas Oficiales Mexicanas (NOMs) de etiquetado comercial y sanitario para aduana en México (incluyendo NOM-141-SSA1/SCFI para cosméticos/maquillaje, NOM-050, NOM-024, etc.).
 Dictamen previo de clasificación y NOMs aplicables a esta operación:
 {op.get('analisis_clasificacion_ia')}
 
-Audita ÚNICAMENTE este archivo de etiqueta ({f.name}):
-1. Identifica a qué producto o SKU corresponde.
-2. Verifica las NOMs vigentes en tiempo real y dicta si CUMPLE o TIENE OBSERVACIONES (revisando denominación genérica, cantidad/contenido neto, nombre/razón social y RFC del importador, país de origen, instrucciones/advertencias en español y garantías según la NOM aplicable).
+Audita ÚNICAMENTE este arte de etiqueta ({f.name}):
+1. Identifica el SKU y nombre del producto.
+2. Verifica las NOMs vigentes en tiempo real y dicta si CUMPLE o TIENE OBSERVACIONES (revisando denominación genérica, lista de ingredientes INCI, lote, caducidad/PAO, contenido neto, responsable/importador con domicilio y RFC en México, país de origen "Hecho en...", leyendas precautorias en español).
 3. Indica puntualmente qué corregir si falta algún dato."""
-                    resp_e = llamar_ia([parte_archivo, prompt_e])
+                    resp_e = llamar_ia(partes_archivo + [prompt_e])
                     resultados_etiq.append(f"### 📄 {f.name}\n{resp_e.text}")
                 except Exception as err_e:
                     resultados_etiq.append(f"### ⚠️ {f.name}\nNo se pudo analizar este archivo: {err_e}")
+                finally:
+                    gc.collect()
 
             barra.empty()
             dictamen_final_etiq = "\n\n---\n\n".join(resultados_etiq)
