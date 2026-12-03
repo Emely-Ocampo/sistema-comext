@@ -77,7 +77,7 @@ def mostrar_modulo1(supabase, user):
         c1.text_input("Folio Pedido (Automático)", value=folio_auto, disabled=True)
         prov_sel = c2.selectbox("Proveedor *", list(prov_map.keys()))
         regimen_sel = c3.selectbox("Régimen", ["DEFINITIVA", "TEMPORAL"])
-        incoterm_sel = c4.selectbox("Incoterm", ["EXW", "FOB", "FCA", "CIF", "CPT", "DDP"])
+        incoterm_sel = c4.selectbox1. ("Incoterm", ["EXW", "FOB", "FCA", "CIF", "CPT", "DAP", "DDP"])
         desc_manual = st.text_area("Descripción técnica, material o uso del producto (opcional):")
         archivo_sc = st.file_uploader(
             "📄 Sube Sales Confirmation (Excel, PDF o Imagen) *",
