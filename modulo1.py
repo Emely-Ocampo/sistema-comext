@@ -185,7 +185,6 @@ Audita ÚNICAMENTE este arte de etiqueta ({f.name}):
                     resultados_etiq.append(f"### ⚠️ {f.name}\nNo se pudo analizar este archivo: {err_e}")
                  finally:
                     gc.collect()
-
             barra.empty()
             dictamen_final_etiq = "\n\n---\n\n".join(resultados_etiq)
             supabase.table("importaciones").update({"revision_etiqueta_ia": dictamen_final_etiq}).eq("id", op["id"]).execute()
