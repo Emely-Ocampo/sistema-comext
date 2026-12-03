@@ -189,3 +189,53 @@ Audita ÚNICAMENTE este arte de etiqueta ({f.name}):
             dictamen_final_etiq = "\n\n---\n\n".join(resultados_etiq)
             supabase.table("importaciones").update({"revision_etiqueta_ia": dictamen_final_etiq}).eq("id", op["id"]).execute()
             st.rerun()
+
+        if op.get("revision_etiqueta_ia"):
+            st.info(op["revision_etiqueta_ia"])
+
+        st.divider()
+        if op.get("etiqueta_aprobada"):
+            st.success("🔓 CANDADO LIBERADO: Etiqueta y Clasificación Aprobadas.")
+        else:
+            st.warning("🔒 CANDADO ACTIVO: La Administradora debe aprobar la etiqueta para habilitar el pre-costeo.")
+            if user["rol"] == "ADMIN" and st.button("✅ APROBAR ETIQUETA Y CONTINUAR", type="primary"):
+                supabase.table("importaciones").update({"etiqueta_aprobada": True, "estatus_modulo1": "LISTO PARA PRE-COSTEO"}).eq("id", op["id"]).execute()
+                st.rerun()
+
+        if op.get("etiqueta_aprobada"):
+            st.divider()
+            st.subheader("🧮 Paso B: Documentos y Cálculo de Impuestos Estimados")
+            c1, c2, c3 = st.columns(3)
+            c1.file_uploader("1. Factura Comercial", type=["pdf", "png", "jpg", "xlsx"], key="f1")
+            c2.file_uploader("2. Packing List", type=["pdf", "png", "jpg", "xlsx"], key="f2")
+            c3.file_uploader("3. Factura de Flete", type=["pdf", "png", "jpg", "xlsx"], key="f3")
+
+            with st.form("form_impuestos"):
+                v1, v2, v3, v4 = st.columns(4)
+                val_merc = v1.number_input(f"Valor Mercancía ({op['moneda']})", min_value=0.0, value=float(op.get("valor_mercancia_ext") or 0.0))
+                val_flete = v2.number_input(f"Flete ({op['moneda']})", min_value=0.0, value=float(op.get("flete_ext") or 0.0))
+                val_seg = v3.number_input(f"Seguro ({op['moneda']})", min_value=0.0, value=float(op.get("seguro_ext") or 0.0))
+                val_otros = v4.number_input(f"Otros Incrementables ({op['moneda']})", min_value=0.0, value=float(op.get("otros_incrementables_ext") or 0.0))
+                t1, t2 = st.columns(2)
+                tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
+                tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
+
+                if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
+                    va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
+                    igi = va_mxn * (tasa_igi / 100.0)
+                    dta = va_mxn * 0.008
+                    prv = 340.0
+                    iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
+                    total = igi + dta + prv + iva
+                    supabase.table("importaciones").update({
+                        "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
+                        "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
+                        "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
+                    }).eq("id", op["id"]).execute()
+                    st.success(f"Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
+                    m1, m2, m3, m4, m5 = st.columns(5)
+                    m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
+                    m2.metric("IGI", f"${igi:,.2f}")
+                    m3.metric("DTA", f"${dta:,.2f}")
+                    m4.metric("PRV", f"${prv:,.2f}")
+                    m5.metric("IVA", f"${iva:,.2f}")
