@@ -150,28 +150,34 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
             key="etiq_up"
         )
         if st.button("🤖 Revisar Todas las Etiquetas con IA", use_container_width=True) and archivos_etiq:
-            with st.spinner(f"🌐 Auditando {len(archivos_etiq)} archivo(s) de etiqueta contra NOMs vigentes..."):
-                partes_ia = []
-                for f in archivos_etiq:
-                    partes_ia.append(f"--- ARCHIVO DE ETIQUETA: {f.name} ---")
+            barra = st.progress(0, text="Iniciando revisión de etiquetas...")
+            resultados_etiq = []
+            for idx, f in enumerate(archivos_etiq):
+                barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
+                try:
                     if f.type.startswith("image/"):
                         img = Image.open(io.BytesIO(f.getvalue())).convert("RGB")
-                        img.thumbnail((1800, 1800))
+                        img.thumbnail((1400, 1400))
                         buf = io.BytesIO()
-                        img.save(buf, format="JPEG", quality=85)
-                        partes_ia.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
+                        img.save(buf, format="JPEG", quality=80)
+                        parte_archivo = types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg")
                     else:
-                        partes_ia.append(types.Part.from_bytes(data=f.getvalue(), mime_type=f.type))
+                        parte_archivo = types.Part.from_bytes(data=f.getvalue(), mime_type=f.type)
 
-                prompt_e = f"""Eres auditor experto en Normas Oficiales Mexicanas (NOMs) de etiquetado comercial para aduana en México.
+                    prompt_e = f"""Eres auditor experto en Normas Oficiales Mexicanas (NOMs) de etiquetado comercial para aduana en México.
 Dictamen previo de clasificación y NOMs aplicables a esta operación:
 {op.get('analisis_clasificacion_ia')}
 
-Instrucciones:
-1. Analiza CADA UNO de los {len(archivos_etiq)} archivos de etiqueta adjuntos indicando su nombre de archivo y a qué producto/SKU corresponde.
-2. Verifica las NOMs vigentes en tiempo real y audita si cada etiqueta CUMPLE o TIENE OBSERVACIONES (revisando datos obligatorios en español: denominación genérica, cantidad/contenido neto, nombre/razón social y RFC del importador, país de origen "Hecho en...", instrucciones/advertencias, garantías según NOM-024/NOM-050/NOM-004, etc.).
-3. Indica exactamente qué corregir en cada archivo si falta algo, y al final confirma si todos los productos del pedido ya quedaron cubiertos con su etiqueta."""
-                partes_ia.append(prompt_e)
-                resp_e = llamar_ia(partes_ia)
-                supabase.table("importaciones").update({"revision_etiqueta_ia": resp_e.text}).eq("id", op["id"]).execute()
-                st.rerun()
+Audita ÚNICAMENTE este archivo de etiqueta ({f.name}):
+1. Identifica a qué producto o SKU corresponde.
+2. Verifica las NOMs vigentes en tiempo real y dicta si CUMPLE o TIENE OBSERVACIONES (revisando denominación genérica, cantidad/contenido neto, nombre/razón social y RFC del importador, país de origen, instrucciones/advertencias en español y garantías según la NOM aplicable).
+3. Indica puntualmente qué corregir si falta algún dato."""
+                    resp_e = llamar_ia([parte_archivo, prompt_e])
+                    resultados_etiq.append(f"### 📄 {f.name}\n{resp_e.text}")
+                except Exception as err_e:
+                    resultados_etiq.append(f"### ⚠️ {f.name}\nNo se pudo analizar este archivo: {err_e}")
+
+            barra.empty()
+            dictamen_final_etiq = "\n\n---\n\n".join(resultados_etiq)
+            supabase.table("importaciones").update({"revision_etiqueta_ia": dictamen_final_etiq}).eq("id", op["id"]).execute()
+            st.rerun()
