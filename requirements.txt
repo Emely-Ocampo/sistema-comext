@@ -4,3 +4,4 @@ supabase
 google-genai
 openpyxl
 xlrd
+Pillow
