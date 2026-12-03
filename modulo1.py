@@ -1,4 +1,5 @@
 import io
+from PIL import Image
 import pandas as pd
 import streamlit as st
 from datetime import datetime
@@ -142,60 +143,35 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
             st.markdown(op.get("analisis_clasificacion_ia") or "")
 
         st.subheader("🏷️ Paso A: Validación de Previo de Etiqueta")
-        archivo_etiq = st.file_uploader("Sube previo de etiqueta (Imagen o PDF)", type=["png", "jpg", "jpeg", "pdf"], key="etiq_up")
-        if st.button("🤖 Revisar Etiqueta con IA", use_container_width=True) and archivo_etiq:
-            with st.spinner("🌐 Auditando etiqueta contra NOMs vigentes..."):
-                prompt_e = f"Audita esta etiqueta para aduana México según este dictamen: {op.get('analisis_clasificacion_ia')}. Verifica las NOMs vigentes en internet y señala si CUMPLE o TIENE OBSERVACIONES, revisando datos obligatorios (importador, RFC, origen, contenido, instrucciones en español) y qué corregir."
-                resp_e = llamar_ia([types.Part.from_bytes(data=archivo_etiq.getvalue(), mime_type=archivo_etiq.type), prompt_e])
+        archivos_etiq = st.file_uploader(
+            "Sube los previos de etiqueta de todos los productos (Imágenes o PDFs, sin límite de cantidad)",
+            type=["png", "jpg", "jpeg", "pdf"],
+            accept_multiple_files=True,
+            key="etiq_up"
+        )
+        if st.button("🤖 Revisar Todas las Etiquetas con IA", use_container_width=True) and archivos_etiq:
+            with st.spinner(f"🌐 Auditando {len(archivos_etiq)} archivo(s) de etiqueta contra NOMs vigentes..."):
+                partes_ia = []
+                for f in archivos_etiq:
+                    partes_ia.append(f"--- ARCHIVO DE ETIQUETA: {f.name} ---")
+                    if f.type.startswith("image/"):
+                        img = Image.open(io.BytesIO(f.getvalue())).convert("RGB")
+                        img.thumbnail((1800, 1800))
+                        buf = io.BytesIO()
+                        img.save(buf, format="JPEG", quality=85)
+                        partes_ia.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
+                    else:
+                        partes_ia.append(types.Part.from_bytes(data=f.getvalue(), mime_type=f.type))
+
+                prompt_e = f"""Eres auditor experto en Normas Oficiales Mexicanas (NOMs) de etiquetado comercial para aduana en México.
+Dictamen previo de clasificación y NOMs aplicables a esta operación:
+{op.get('analisis_clasificacion_ia')}
+
+Instrucciones:
+1. Analiza CADA UNO de los {len(archivos_etiq)} archivos de etiqueta adjuntos indicando su nombre de archivo y a qué producto/SKU corresponde.
+2. Verifica las NOMs vigentes en tiempo real y audita si cada etiqueta CUMPLE o TIENE OBSERVACIONES (revisando datos obligatorios en español: denominación genérica, cantidad/contenido neto, nombre/razón social y RFC del importador, país de origen "Hecho en...", instrucciones/advertencias, garantías según NOM-024/NOM-050/NOM-004, etc.).
+3. Indica exactamente qué corregir en cada archivo si falta algo, y al final confirma si todos los productos del pedido ya quedaron cubiertos con su etiqueta."""
+                partes_ia.append(prompt_e)
+                resp_e = llamar_ia(partes_ia)
                 supabase.table("importaciones").update({"revision_etiqueta_ia": resp_e.text}).eq("id", op["id"]).execute()
                 st.rerun()
-
-        if op.get("revision_etiqueta_ia"):
-            st.info(op["revision_etiqueta_ia"])
-
-        st.divider()
-        if op.get("etiqueta_aprobada"):
-            st.success("🔓 CANDADO LIBERADO: Etiqueta y Clasificación Aprobadas.")
-        else:
-            st.warning("🔒 CANDADO ACTIVO: La Administradora debe aprobar la etiqueta para habilitar el pre-costeo.")
-            if user["rol"] == "ADMIN" and st.button("✅ APROBAR ETIQUETA Y CONTINUAR", type="primary"):
-                supabase.table("importaciones").update({"etiqueta_aprobada": True, "estatus_modulo1": "LISTO PARA PRE-COSTEO"}).eq("id", op["id"]).execute()
-                st.rerun()
-
-        if op.get("etiqueta_aprobada"):
-            st.divider()
-            st.subheader("🧮 Paso B: Documentos y Cálculo de Impuestos Estimados")
-            c1, c2, c3 = st.columns(3)
-            c1.file_uploader("1. Factura Comercial", type=["pdf", "png", "jpg", "xlsx"], key="f1")
-            c2.file_uploader("2. Packing List", type=["pdf", "png", "jpg", "xlsx"], key="f2")
-            c3.file_uploader("3. Factura de Flete", type=["pdf", "png", "jpg", "xlsx"], key="f3")
-
-            with st.form("form_impuestos"):
-                v1, v2, v3, v4 = st.columns(4)
-                val_merc = v1.number_input(f"Valor Mercancía ({op['moneda']})", min_value=0.0, value=float(op.get("valor_mercancia_ext") or 0.0))
-                val_flete = v2.number_input(f"Flete ({op['moneda']})", min_value=0.0, value=float(op.get("flete_ext") or 0.0))
-                val_seg = v3.number_input(f"Seguro ({op['moneda']})", min_value=0.0, value=float(op.get("seguro_ext") or 0.0))
-                val_otros = v4.number_input(f"Otros Incrementables ({op['moneda']})", min_value=0.0, value=float(op.get("otros_incrementables_ext") or 0.0))
-                t1, t2 = st.columns(2)
-                tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
-                tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
-
-                if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
-                    va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
-                    igi = va_mxn * (tasa_igi / 100.0)
-                    dta = va_mxn * 0.008
-                    prv = 340.0
-                    iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
-                    total = igi + dta + prv + iva
-                    supabase.table("importaciones").update({
-                        "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
-                        "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
-                        "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
-                    }).eq("id", op["id"]).execute()
-                    st.success(f"Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
-                    m1, m2, m3, m4, m5 = st.columns(5)
-                    m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
-                    m2.metric("IGI", f"${igi:,.2f}")
-                    m3.metric("DTA", f"${dta:,.2f}")
-                    m4.metric("PRV", f"${prv:,.2f}")
-                    m5.metric("IVA", f"${iva:,.2f}")
