@@ -1,3 +1,4 @@
+import json
 import time
 import io
 import gc
@@ -144,10 +145,60 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
             st.markdown(op.get("analisis_clasificacion_ia") or "")
 
         st.subheader("🏷️ Paso A: Validación de Previo de Etiqueta")
-        archivos_etiq = st.file_uploader("Sube los previos de etiqueta de todos los productos (Imágenes o PDFs, sin límite de cantidad)", type=["png", "jpg", "jpeg", "pdf"], accept_multiple_files=True, key="etiq_up")
-        if st.button("🤖 Revisar Todas las Etiquetas con IA", use_container_width=True) and archivos_etiq:
+
+        etiqs_db = supabase.table("etiquetas_operacion").select("*").eq("importacion_id", op["id"]).order("id").execute().data or []
+        if etiqs_db:
+            st.markdown("### 📋 Matriz de Cumplimiento de Etiquetas")
+            df_et = pd.DataFrame([{
+                "Validada": "✅ OK" if e.get("validada_ok") else "⏳ Pendiente",
+                "Archivo": e["nombre_archivo"],
+                "SKU / Producto": e.get("sku_producto") or "",
+                "NOM": e.get("nom_aplicable") or "",
+                "Denominación": e.get("denominacion") or "",
+                "Cont. Neto": e.get("contenido_neto") or "",
+                "País Origen": e.get("pais_origen") or "",
+                "Importador/RFC": e.get("importador_rfc") or "",
+                "Ingredientes/Inst.": e.get("ingredientes_instructivo") or "",
+                "Dictamen IA": e.get("estatus_ia") or "",
+                "Observaciones / Qué Corregir": e.get("observaciones") or ""
+            } for e in etiqs_db])
+            st.dataframe(df_et, use_container_width=True, hide_index=True)
+
+            pendientes_cumplen = [e for e in etiqs_db if not e.get("validada_ok") and "CUMPLE" in (e.get("estatus_ia") or "").upper()]
+            if pendientes_cumplen and st.button(f"✅ Validar OK todas las que cumplen ({len(pendientes_cumplen)}) y enviar al Expediente M2", type="primary"):
+                for e in pendientes_cumplen:
+                    supabase.table("etiquetas_operacion").update({"validada_ok": True, "validada_por": user["usuario"]}).eq("id", e["id"]).execute()
+                    supabase.table("expediente_documentos").insert({
+                        "importacion_id": op["id"],
+                        "categoria": "12. Permisos Previos / Certificados NOM / RRNA (Según Dictamen M1)",
+                        "nombre_archivo": f"[ETIQUETA VALIDADA M1] {e['nombre_archivo']} ({e.get('sku_producto') or ''})",
+                        "no_aplica": False,
+                        "subido_por": user["usuario"]
+                    }).execute()
+                st.rerun()
+
+            with st.expander("🔘 Validar o Rechazar Etiqueta Individualmente", expanded=True):
+                for e in etiqs_db:
+                    col1, col2, col3 = st.columns([3, 2, 1.5])
+                    col1.markdown(f"**{e['nombre_archivo']}** — {e.get('sku_producto') or ''}")
+                    col2.caption(f"{e.get('estatus_ia') or ''} | {e.get('observaciones') or 'Sin observaciones'}")
+                    if e.get("validada_ok"):
+                        col3.success("✅ Validada en M2")
+                    else:
+                        if col3.button("✅ Validar OK", key=f"ok_et_{e['id']}", use_container_width=True):
+                            supabase.table("etiquetas_operacion").update({"validada_ok": True, "validada_por": user["usuario"]}).eq("id", e["id"]).execute()
+                            supabase.table("expediente_documentos").insert({
+                                "importacion_id": op["id"],
+                                "categoria": "12. Permisos Previos / Certificados NOM / RRNA (Según Dictamen M1)",
+                                "nombre_archivo": f"[ETIQUETA VALIDADA M1] {e['nombre_archivo']} ({e.get('sku_producto') or ''})",
+                                "no_aplica": False,
+                                "subido_por": user["usuario"]
+                            }).execute()
+                            st.rerun()
+
+        archivos_etiq = st.file_uploader("Sube etiquetas nuevas o corregidas (Imágenes o PDFs)", type=["png", "jpg", "jpeg", "pdf"], accept_multiple_files=True, key="etiq_up")
+        if st.button("🤖 Revisar Etiquetas Subidas con IA", use_container_width=True) and archivos_etiq:
             barra = st.progress(0, text="Iniciando auditoría visual de etiquetas...")
-            filas_tabla = []
             for idx, f in enumerate(archivos_etiq):
                 barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
                 try:
@@ -166,16 +217,21 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
                         partes_archivo.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
 
                     prompt_e = f"""Eres auditor experto en Normas Oficiales Mexicanas (NOMs) de etiquetado comercial y sanitario para aduana en México (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
-Dictamen previo de clasificación y NOMs aplicables a esta operación:
+Dictamen previo de clasificación y NOMs aplicables:
 {op.get('analisis_clasificacion_ia')}
 
-Audita ÚNICAMENTE este arte de etiqueta ({f.name}).
-REGLAS ESTRICTAS DE RESPUESTA:
-- NO escribas párrafos largos ni corchetes de citas como [1.2].
-- Devuelve ÚNICAMENTE UNA SOLA FILA DE TABLA MARKDOWN (sin encabezados repetidos, solo la fila empezando y terminando con |) con exactamente estas 10 columnas:
-
-| {f.name} | SKU y Producto | NOM Aplicable | ✅ o ❌ Denominación | ✅ o ❌ Contenido Neto | ✅ o ❌ País Origen | ✅ o ❌ Importador/RFC | ✅ o ❌ Ingredientes/Instructivo/Garantía | ✅ CUMPLE o ❌ CORREGIR | Qué corregir exactamente (o "Sin observaciones") |"""
-
+Audita este arte de etiqueta ({f.name}) y responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdown) con estas claves exactas:
+{{
+  "sku_producto": "SKU y nombre del producto",
+  "nom_aplicable": "Ej. NOM-141-SSA1/SCFI-2012",
+  "denominacion": "✅ o ❌",
+  "contenido_neto": "✅ o ❌",
+  "pais_origen": "✅ o ❌",
+  "importador_rfc": "✅ o ❌",
+  "ingredientes_instructivo": "✅ o ❌",
+  "estatus_ia": "✅ CUMPLE o ❌ CORREGIR",
+  "observaciones": "Qué corregir puntualmente o Sin observaciones"
+}}"""
                     resp_e = None
                     for intento in range(3):
                         try:
@@ -184,25 +240,88 @@ REGLAS ESTRICTAS DE RESPUESTA:
                         except Exception:
                             time.sleep(3)
                     if not resp_e:
-                        raise RuntimeError("Límite temporal de consultas alcanzado, vuelve a intentar.")
+                        raise RuntimeError("Límite temporal de consultas alcanzado.")
 
-                    linea_fila = next((l.strip() for l in resp_e.text.splitlines() if l.strip().startswith("|") and "---" not in l and "NOM Aplicable" not in l), "")
-                    if linea_fila:
-                        filas_tabla.append(linea_fila)
-                    else:
-                        filas_tabla.append(f"| {f.name} | Revisar | N/A | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ REVISAR | {resp_e.text[:120]} |")
+                    txt_json = resp_e.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                    datos = json.loads(txt_json)
+                    supabase.table("etiquetas_operacion").delete().eq("importacion_id", op["id"]).eq("nombre_archivo", f.name).execute()
+                    supabase.table("etiquetas_operacion").insert({
+                        "importacion_id": op["id"],
+                        "nombre_archivo": f.name,
+                        "sku_producto": datos.get("sku_producto", ""),
+                        "nom_aplicable": datos.get("nom_aplicable", ""),
+                        "denominacion": datos.get("denominacion", ""),
+                        "contenido_neto": datos.get("contenido_neto", ""),
+                        "pais_origen": datos.get("pais_origen", ""),
+                        "importador_rfc": datos.get("importador_rfc", ""),
+                        "ingredientes_instructivo": datos.get("ingredientes_instructivo", ""),
+                        "estatus_ia": datos.get("estatus_ia", ""),
+                        "observaciones": datos.get("observaciones", ""),
+                        "validada_ok": False
+                    }).execute()
                 except Exception as err_e:
-                    filas_tabla.append(f"| {f.name} | Error | N/A | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ ERROR | {err_e} |")
+                    supabase.table("etiquetas_operacion").insert({
+                        "importacion_id": op["id"],
+                        "nombre_archivo": f.name,
+                        "estatus_ia": "⚠️ REVISAR",
+                        "observaciones": str(err_e)[:180],
+                        "validada_ok": False
+                    }).execute()
                 finally:
                     gc.collect()
                     time.sleep(1.5)
 
             barra.empty()
-            encabezado = (
-                "### 📋 Dictamen Visual de Etiquetado por Producto\n\n"
-                "| Archivo | SKU y Producto | NOM Aplicable | Denominación | Contenido Neto | País Origen | Importador / RFC | Ingredientes / Instructivo | Estatus | Acción Requerida / Qué Corregir |\n"
-                "|---|---|---|---|---|---|---|---|---|---|"
-            )
-            dictamen_final_etiq = encabezado + "\n" + "\n".join(filas_tabla)
-            supabase.table("importaciones").update({"revision_etiqueta_ia": dictamen_final_etiq}).eq("id", op["id"]).execute()
             st.rerun()
+
+        st.divider()
+        total_et = len(etiqs_db)
+        validadas_et = sum(1 for e in etiqs_db if e.get("validada_ok"))
+        if total_et > 0:
+            st.caption(f"Progreso de validación de etiquetas: **{validadas_et} de {total_et}** aprobadas y enviadas al Módulo 2.")
+
+        if op.get("etiqueta_aprobada"):
+            st.success("🔓 CANDADO LIBERADO: Todas las Etiquetas y Clasificación Aprobadas.")
+        else:
+            st.warning("🔒 CANDADO ACTIVO: Valida todas las etiquetas y aprueba para habilitar el pre-costeo.")
+            if user["rol"] == "ADMIN" and st.button("✅ APROBAR ETIQUETADO COMPLETO Y CONTINUAR", type="primary"):
+                supabase.table("importaciones").update({"etiqueta_aprobada": True, "estatus_modulo1": "LISTO PARA PRE-COSTEO"}).eq("id", op["id"]).execute()
+                st.rerun()
+
+        if op.get("etiqueta_aprobada"):
+            st.divider()
+            st.subheader("🧮 Paso B: Documentos y Cálculo de Impuestos Estimados")
+            c1, c2, c3 = st.columns(3)
+            c1.file_uploader("1. Factura Comercial", type=["pdf", "png", "jpg", "xlsx"], key="f1")
+            c2.file_uploader("2. Packing List", type=["pdf", "png", "jpg", "xlsx"], key="f2")
+            c3.file_uploader("3. Factura de Flete", type=["pdf", "png", "jpg", "xlsx"], key="f3")
+
+            with st.form("form_impuestos"):
+                v1, v2, v3, v4 = st.columns(4)
+                val_merc = v1.number_input(f"Valor Mercancía ({op['moneda']})", min_value=0.0, value=float(op.get("valor_mercancia_ext") or 0.0))
+                val_flete = v2.number_input(f"Flete ({op['moneda']})", min_value=0.0, value=float(op.get("flete_ext") or 0.0))
+                val_seg = v3.number_input(f"Seguro ({op['moneda']})", min_value=0.0, value=float(op.get("seguro_ext") or 0.0))
+                val_otros = v4.number_input(f"Otros Incrementables ({op['moneda']})", min_value=0.0, value=float(op.get("otros_incrementables_ext") or 0.0))
+                t1, t2 = st.columns(2)
+                tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
+                tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
+
+                if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
+                    va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
+                    igi = va_mxn * (tasa_igi / 100.0)
+                    dta = va_mxn * 0.008
+                    prv = 340.0
+                    iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
+                    total = igi + dta + prv + iva
+                    supabase.table("importaciones").update({
+                        "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
+                        "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
+                        "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
+                    }).eq("id", op["id"]).execute()
+                    st.success(f"Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
+                    m1, m2, m3, m4, m5 = st.columns(5)
+                    m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
+                    m2.metric("IGI", f"${igi:,.2f}")
+                    m3.metric("DTA", f"${dta:,.2f}")
+                    m4.metric("PRV", f"${prv:,.2f}")
+                    m5.metric("IVA", f"${iva:,.2f}")
