@@ -2,7 +2,7 @@ import streamlit as st
 import pandas as pd
 from supabase import create_client, Client
 from modulo1 import mostrar_modulo1
-
+from modulo2 import mostrar_modulo2
 st.set_page_config(page_title="Dashboard Logística y ComExt", page_icon="🚢", layout="wide")
 
 def get_supabase() -> Client:
@@ -122,8 +122,7 @@ elif opcion == "📦 Módulo 1: Pedido, Clasificación y Pre-Costeo":
 
 # --- 4. MÓDULO 2 ---
 elif opcion == "📑 Módulo 2: Despacho y Auditoría":
-    st.title("📑 Módulo 2: Expediente Aduanal y Auditoría")
-    st.info("🚧 Siguiente fase: Carga de Pedimento, COVE, BL y auditoría de faltantes.")
+ mostrar_modulo2(supabase, user)  
 
 # --- 5. MÓDULO 3 ---
 elif opcion == "💰 Módulo 3: Prorrateo y Costo Real":
