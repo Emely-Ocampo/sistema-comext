@@ -29,7 +29,7 @@ def llamar_ia(contenido):
     cfg = types.GenerateContentConfig(tools=herramienta, temperature=0.1)
     client = genai.Client(api_key=api_key)
     errores = []
-    for mod in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+    for mod in ["gemini-3.5-flash-lite", "gemini-3.5-flash"]:
         try:
             return client.models.generate_content(model=mod, contents=contenido, config=cfg)
         except Exception as e:
@@ -41,7 +41,7 @@ def llamar_ia_vision(contenido):
     cfg = types.GenerateContentConfig(temperature=0.1)
     client = genai.Client(api_key=api_key)
     errores = []
-    for mod in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
+    for mod in ["gemini-3.5-flash-lite", "gemini-3.5-flash"]:
         try:
             return client.models.generate_content(model=mod, contents=contenido, config=cfg)
         except Exception as e:
