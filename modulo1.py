@@ -181,9 +181,9 @@ Audita ÚNICAMENTE este arte de etiqueta ({f.name}):
 3. Indica puntualmente qué corregir si falta algún dato."""
                     resp_e = llamar_ia(partes_archivo + [prompt_e])
                     resultados_etiq.append(f"### 📄 {f.name}\n{resp_e.text}")
-                except Exception as err_e:
+                 except Exception as err_e:
                     resultados_etiq.append(f"### ⚠️ {f.name}\nNo se pudo analizar este archivo: {err_e}")
-                finally:
+                 finally:
                     gc.collect()
 
             barra.empty()
