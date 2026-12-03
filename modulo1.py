@@ -2,51 +2,51 @@ import io
 import gc
 import json
 import time
+import base64
+import requests
 import fitz
 import pandas as pd
 import streamlit as st
 from PIL import Image
 from datetime import datetime
-from google import genai
-from google.genai import types
+
+class RespuestaIA:
+    def __init__(self, texto):
+        self.text = texto
 
 def extraer_fuentes(resp):
-    fuentes = []
-    try:
-        meta = resp.candidates[0].grounding_metadata
-        for chunk in getattr(meta, "grounding_chunks", []) or []:
-            web = getattr(chunk, "web", None)
-            if web:
-                fuentes.append(getattr(web, "title", "Consulta DOF / SNICE"))
-    except Exception:
-        pass
-    return list(dict.fromkeys(fuentes))
+    return ["Motor IA Groq (Llama 3.3 70B / Llama 4 Vision) — Revisión Normativa y Arancelaria"]
+
+def _llamar_groq(mensajes, modelo="llama-3.3-70b-versatile"):
+    api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
+    r = requests.post(
+        "https://groq.com",
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        json={"model": modelo, "messages": mensajes, "temperature": 0.1},
+        timeout=90
+    )
+    if r.status_code != 200:
+        raise RuntimeError(f"Groq ({r.status_code}): {r.text[:250]}")
+    return RespuestaIA(r.json()["choices"][0]["message"]["content"])
 
 def llamar_ia(contenido):
-    api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
-    clave_busqueda = "google_" + "search"
-    herramienta = [types.Tool(**{clave_busqueda: {}})]
-    cfg = types.GenerateContentConfig(tools=herramienta, temperature=0.1)
-    client = genai.Client(api_key=api_key)
-    errores = []
-    for mod in ["gemini-3.5-flash-lite", "gemini-3.5-flash"]:
-        try:
-            return client.models.generate_content(model=mod, contents=contenido, config=cfg)
-        except Exception as e:
-            errores.append(f"{mod}: {e}")
-    raise RuntimeError(" | ".join(errores))
+    partes_texto = []
+    partes_img = []
+    for item in contenido:
+        if isinstance(item, str):
+            partes_texto.append(item)
+        elif isinstance(item, dict) and item.get("tipo") == "imagen":
+            partes_img.append(item["b64"])
+    prompt_completo = "\n\n".join(partes_texto)
+    if partes_img:
+        content_msg = [{"type": "text", "text": prompt_completo}]
+        for b in partes_img[:4]:
+            content_msg.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}})
+        return _llamar_groq([{"role": "user", "content": content_msg}], modelo="meta-llama/llama-4-scout-17b-16e-instruct")
+    return _llamar_groq([{"role": "user", "content": prompt_completo}], modelo="llama-3.3-70b-versatile")
 
 def llamar_ia_vision(contenido):
-    api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
-    cfg = types.GenerateContentConfig(temperature=0.1)
-    client = genai.Client(api_key=api_key)
-    errores = []
-    for mod in ["gemini-3.5-flash-lite", "gemini-3.5-flash"]:
-        try:
-            return client.models.generate_content(model=mod, contents=contenido, config=cfg)
-        except Exception as e:
-            errores.append(f"{mod}: {e}")
-    raise RuntimeError(" | ".join(errores))
+    return llamar_ia(contenido)
 
 def preparar_archivo_para_ia(archivo):
     nombre = archivo.name.lower()
@@ -57,7 +57,22 @@ def preparar_archivo_para_ia(archivo):
             df_limpio = df.dropna(how="all").dropna(axis=1, how="all")
             texto_excel.append(f"--- HOJA DE EXCEL: {nombre_hoja} ---\n{df_limpio.to_csv(index=False)}")
         return "\n\n".join(texto_excel)
-    return types.Part.from_bytes(data=archivo.getvalue(), mime_type=archivo.type)
+    elif nombre.endswith(".pdf"):
+        doc = fitz.open(stream=archivo.getvalue(), filetype="pdf")
+        texto_pdf = "\n".join(pag.get_text() for pag in doc).strip()
+        if len(texto_pdf) > 80:
+            doc.close()
+            return texto_pdf
+        pix = doc[0].get_pixmap(dpi=150)
+        b64 = base64.b64encode(pix.tobytes("jpeg", jpg_quality=80)).decode("utf-8")
+        doc.close()
+        return {"tipo": "imagen", "b64": b64}
+    else:
+        img = Image.open(io.BytesIO(archivo.getvalue())).convert("RGB")
+        img.thumbnail((1500, 1500))
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=80)
+        return {"tipo": "imagen", "b64": base64.b64encode(buf.getvalue()).decode("utf-8")}
 
 def generar_folio_siguiente(supabase):
     anio = datetime.now().year
@@ -214,15 +229,14 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
                         doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
                         for num_pag in range(min(len(doc_pdf), 4)):
                             pix = doc_pdf[num_pag].get_pixmap(dpi=150)
-                            partes_archivo.append(types.Part.from_bytes(data=pix.tobytes("jpeg", jpg_quality=80), mime_type="image/jpeg"))
+                            partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(pix.tobytes("jpeg", jpg_quality=80)).decode("utf-8")})
                         doc_pdf.close()
                     else:
                         img = Image.open(f).convert("RGB")
                         img.thumbnail((1500, 1500))
                         buf = io.BytesIO()
                         img.save(buf, format="JPEG", quality=80)
-                        partes_archivo.append(types.Part.from_bytes(data=buf.getvalue(), mime_type="image/jpeg"))
-
+                       partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(buf.getvalue()).decode("utf-8")})
                     prompt_e = f"""Eres auditor experto en Normas Oficiales Mexicanas (NOMs) de etiquetado comercial y sanitario para aduana en México (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
 Dictamen previo de clasificación y NOMs aplicables:
 {op.get('analisis_clasificacion_ia')}
