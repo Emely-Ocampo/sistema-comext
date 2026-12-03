@@ -1,9 +1,9 @@
 import io
-from PIL import Image
 import gc
 import fitz
 import pandas as pd
 import streamlit as st
+from PIL import Image
 from datetime import datetime
 from google import genai
 from google.genai import types
@@ -82,10 +82,7 @@ def mostrar_modulo1(supabase, user):
         regimen_sel = c3.selectbox("Régimen", ["DEFINITIVA", "TEMPORAL"])
         incoterm_sel = c4.selectbox("Incoterm", ["EXW", "FOB", "FCA", "CIF", "CPT", "DAP", "DDP"])
         desc_manual = st.text_area("Descripción técnica, material o uso del producto (opcional):")
-        archivo_sc = st.file_uploader(
-            "📄 Sube Sales Confirmation (Excel, PDF o Imagen) *",
-            type=["xlsx", "xls", "pdf", "png", "jpg", "jpeg"]
-        )
+        archivo_sc = st.file_uploader("📄 Sube Sales Confirmation (Excel, PDF o Imagen) *", type=["xlsx", "xls", "pdf", "png", "jpg", "jpeg"])
 
         if st.button("🤖 Analizar Sales Confirmation y Guardar", type="primary", use_container_width=True):
             if not archivo_sc:
@@ -100,6 +97,7 @@ USA OBLIGATORIAMENTE TU HERRAMIENTA DE CONSULTA EN INTERNET EN TIEMPO REAL para 
 
 Analiza esta Sales Confirmation (Contexto adicional: {desc_manual or 'Ninguno'}).
 IMPORTANTE DE FORMATO: NO incluyas corchetes ni números de referencia como [1.5] dentro del texto ni dentro de las celdas de las tablas; deja las referencias únicamente al final.
+
 Estructura tu dictamen obligatoriamente en estas 4 secciones claras:
 
 ### 1. 📋 Desglose Detallado por Partida / Producto
@@ -176,10 +174,11 @@ Audita ÚNICAMENTE este arte de etiqueta ({f.name}):
 3. Indica puntualmente qué corregir si falta algún dato."""
                     resp_e = llamar_ia(partes_archivo + [prompt_e])
                     resultados_etiq.append(f"### 📄 {f.name}\n{resp_e.text}")
-                 except Exception as err_e:
+                except Exception as err_e:
                     resultados_etiq.append(f"### ⚠️ {f.name}\nNo se pudo analizar este archivo: {err_e}")
-                 finally:
+                finally:
                     gc.collect()
+
             barra.empty()
             dictamen_final_etiq = "\n\n---\n\n".join(resultados_etiq)
             supabase.table("importaciones").update({"revision_etiqueta_ia": dictamen_final_etiq}).eq("id", op["id"]).execute()
@@ -216,21 +215,21 @@ Audita ÚNICAMENTE este arte de etiqueta ({f.name}):
                 tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
 
                 if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
-                        va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
-                        igi = va_mxn * (tasa_igi / 100.0)
-                        dta = va_mxn * 0.008
-                        prv = 340.0
-                        iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
-                        total = igi + dta + prv + iva
-                        supabase.table("importaciones").update({
-                            "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
-                            "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
-                            "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
-                        }).eq("id", op["id"]).execute()
-                        st.success(f"Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
-                        m1, m2, m3, m4, m5 = st.columns(5)
-                        m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
-                        m2.metric("IGI", f"${igi:,.2f}")
-                        m3.metric("DTA", f"${dta:,.2f}")
-                        m4.metric("PRV", f"${prv:,.2f}")
-                        m5.metric("IVA", f"${iva:,.2f}")
+                    va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
+                    igi = va_mxn * (tasa_igi / 100.0)
+                    dta = va_mxn * 0.008
+                    prv = 340.0
+                    iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
+                    total = igi + dta + prv + iva
+                    supabase.table("importaciones").update({
+                        "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
+                        "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
+                        "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
+                    }).eq("id", op["id"]).execute()
+                    st.success(f"Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
+                    m1, m2, m3, m4, m5 = st.columns(5)
+                    m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
+                    m2.metric("IGI", f"${igi:,.2f}")
+                    m3.metric("DTA", f"${dta:,.2f}")
+                    m4.metric("PRV", f"${prv:,.2f}")
+                    m5.metric("IVA", f"${iva:,.2f}")
