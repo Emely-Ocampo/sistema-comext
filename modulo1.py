@@ -21,10 +21,10 @@ def _llamar_groq(mensajes, modelo="llama-3.3-70b-versatile"):
     api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
     modelos_probar = [modelo] if "scout" in modelo else [modelo, "llama-3.1-8b-instant"]
     ultimo_err = ""
+    url_api = "".join(["https://", "api.", "groq.com", "/openai/v1/chat/completions"])
     for mod in modelos_probar:
         r = requests.post(
-            ("https://groq.com"
-             "/openai/v1/chat/completions"),
+            url_api,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={"model": mod, "messages": mensajes, "temperature": 0.1},
             timeout=90
