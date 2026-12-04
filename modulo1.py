@@ -236,7 +236,7 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
                         img.thumbnail((1500, 1500))
                         buf = io.BytesIO()
                         img.save(buf, format="JPEG", quality=80)
-                       partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(buf.getvalue()).decode("utf-8")})
+                        partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(buf.getvalue()).decode("utf-8")})
                     prompt_e = f"""Eres auditor experto en Normas Oficiales Mexicanas (NOMs) de etiquetado comercial y sanitario para aduana en México (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
 Dictamen previo de clasificación y NOMs aplicables:
 {op.get('analisis_clasificacion_ia')}
