@@ -23,7 +23,7 @@ def _llamar_groq(mensajes, modelo="llama-3.3-70b-versatile"):
     ultimo_err = ""
     for mod in modelos_probar:
         r = requests.post(
-            "https://groq.com",
+           "https://groq.com",
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={"model": mod, "messages": mensajes, "temperature": 0.1},
             timeout=90
