@@ -19,15 +19,19 @@ def extraer_fuentes(resp):
 
 def _llamar_groq(mensajes, modelo="llama-3.3-70b-versatile"):
     api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
-    r = requests.post(
-        "https://groq.com",
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        json={"model": modelo, "messages": mensajes, "temperature": 0.1},
-        timeout=90
-    )
-    if r.status_code != 200:
-        raise RuntimeError(f"Groq ({r.status_code}): {r.text[:250]}")
-    return RespuestaIA(r.json()["choices"][0]["message"]["content"])
+    modelos_probar = [modelo] if "scout" in modelo else [modelo, "llama-3.1-8b-instant"]
+    ultimo_err = ""
+    for mod in modelos_probar:
+        r = requests.post(
+            "https://groq.com",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={"model": mod, "messages": mensajes, "temperature": 0.1},
+            timeout=90
+        )
+        if r.status_code == 200:
+            return RespuestaIA(r.json()["choices"][0]["message"]["content"])
+        ultimo_err = f"{mod} ({r.status_code}): {r.text.replace(chr(10), ' ')[:250]}"
+    raise RuntimeError(ultimo_err)
 
 def llamar_ia(contenido):
     partes_texto = []
@@ -54,9 +58,9 @@ def preparar_archivo_para_ia(archivo):
         hojas = pd.read_excel(io.BytesIO(archivo.getvalue()), sheet_name=None)
         texto_excel = []
         for nombre_hoja, df in hojas.items():
-            df_limpio = df.dropna(how="all").dropna(axis=1, how="all")
+            df_limpio = df.dropna(how="all").dropna(axis=1, how="all").head(400)
             texto_excel.append(f"--- HOJA DE EXCEL: {nombre_hoja} ---\n{df_limpio.to_csv(index=False)}")
-        return "\n\n".join(texto_excel)
+        return "\n\n".join(texto_excel)[:25000]
     elif nombre.endswith(".pdf"):
         doc = fitz.open(stream=archivo.getvalue(), filetype="pdf")
         texto_pdf = "\n".join(pag.get_text() for pag in doc).strip()
