@@ -302,13 +302,13 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
 
                     prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
 Dictamen previo de clasificación y NOMs aplicables:
-{str(op.get('analisis_clasificacion_ia'))[:2500]}
+{str(op.get('analisis_clasificacion_ia'))[:2200]}
 
-Texto detectado en el PDF (si aplica):
-{texto_incrustado or 'Revisar imagen adjunta'}
+Texto detectado en el arte de la etiqueta ({f.name}):
+{texto_incrustado or 'Sin texto incrustado, revisar imagen adjunta'}
 
-Audita este arte de etiqueta ({f.name}):
-1. Revisa los ingredientes, materiales y uso real impresos en el arte. Si revelan que la fracción arancelaria o la NOM asignada inicialmente debe cambiar, indícalo en 'alerta_fraccion'.
+Audita esta etiqueta:
+1. Revisa los ingredientes, materiales y uso real del producto. Si revelan que la fracción arancelaria o la NOM asignada inicialmente debe cambiar, indícalo en 'alerta_fraccion'.
 2. Verifica cada requisito obligatorio en español de la NOM aplicable.
 Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdown) con estas claves exactas:
 {{
@@ -323,18 +323,18 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdo
   "estatus_ia": "✅ CUMPLE o ❌ CORREGIR",
   "observaciones": "Qué corregir puntualmente o Sin observaciones"
 }}"""
+                    carga_ia = [prompt_e] if len(texto_incrustado) > 40 else (partes_archivo + [prompt_e])
                     resp_e = None
                     ultimo_err_et = ""
-                    for intento in range(3):
+                    for intento in range(2):
                         try:
-                            resp_e = llamar_ia_vision(partes_archivo + [prompt_e])
+                            resp_e = llamar_ia(carga_ia)
                             break
                         except Exception as err_int:
                             ultimo_err_et = str(err_int)
-                            time.sleep(8)
+                            time.sleep(5)
                     if not resp_e:
                         raise RuntimeError(ultimo_err_et or "Límite temporal de consultas alcanzado.")
-                    txt_json = resp_e.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
                     datos = json.loads(txt_json)
                     supabase.table("etiquetas_operacion").delete().eq("importacion_id", op["id"]).eq("nombre_archivo", f.name).execute()
                     supabase.table("etiquetas_operacion").insert({
