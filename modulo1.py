@@ -17,21 +17,38 @@ class RespuestaIA:
 def extraer_fuentes(resp):
     return ["Motor IA Groq (Llama 3.3 70B / Llama 4 Vision) — Revisión Normativa y Arancelaria"]
 
-def _llamar_groq(mensajes, modelo="llama-3.3-70b-versatile"):
+def _llamar_groq(mensajes, es_vision=False):
     api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
-    modelos_probar = [modelo] if "scout" in modelo else [modelo, "llama-3.1-8b-instant"]
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    base_url = "".join(["https://", "api.", "groq.com", "/openai/v1"])
+
+    r_mod = requests.get(f"{base_url}/models", headers=headers, timeout=30)
+    if r_mod.status_code != 200:
+        raise RuntimeError(f"Error llave Groq ({r_mod.status_code}): {r_mod.text[:200]}")
+
+    disponibles = [m["id"] for m in r_mod.json().get("data", [])]
+    if es_vision:
+        candidatos = [m for m in disponibles if "vision" in m or "scout" in m or "maverick" in m]
+    else:
+        preferidos = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "qwen/qwen3-32b", "llama3-70b-8192"]
+        candidatos = [m for m in preferidos if m in disponibles] + [
+            m for m in disponibles if not any(x in m for x in ["whisper", "guard", "tts", "vision", "scout", "maverick"])
+        ]
+
+    if not candidatos:
+        raise RuntimeError(f"Sin modelos disponibles en Groq: {disponibles}")
+
     ultimo_err = ""
-    url_api = "".join(["https://", "api.", "groq.com", "/openai/v1/chat/completions"])
-    for mod in modelos_probar:
+    for mod in candidatos[:4]:
         r = requests.post(
-            url_api,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            f"{base_url}/chat/completions",
+            headers=headers,
             json={"model": mod, "messages": mensajes, "temperature": 0.1},
             timeout=90
         )
         if r.status_code == 200:
             return RespuestaIA(r.json()["choices"][0]["message"]["content"])
-        ultimo_err = f"{mod} ({r.status_code}): {r.text.replace(chr(10), ' ')[:250]}"
+        ultimo_err = f"{mod} ({r.status_code}): {r.text.replace(chr(10), ' ')[:220]}"
     raise RuntimeError(ultimo_err)
 
 def llamar_ia(contenido):
@@ -47,8 +64,8 @@ def llamar_ia(contenido):
         content_msg = [{"type": "text", "text": prompt_completo}]
         for b in partes_img[:4]:
             content_msg.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}})
-        return _llamar_groq([{"role": "user", "content": content_msg}], modelo="meta-llama/llama-4-scout-17b-16e-instruct")
-    return _llamar_groq([{"role": "user", "content": prompt_completo}], modelo="llama-3.3-70b-versatile")
+        return _llamar_groq([{"role": "user", "content": content_msg}], es_vision=True)
+    return _llamar_groq([{"role": "user", "content": prompt_completo[:18000]}], es_vision=False)
 
 def llamar_ia_vision(contenido):
     return llamar_ia(contenido)
