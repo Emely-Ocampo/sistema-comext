@@ -24,9 +24,9 @@ def buscar_marco_legal_vivo(texto_productos):
     if not DDGS:
         return "Búsqueda web no disponible."
     queries = [
-        f"fraccion arancelaria TIGIE NICO Mexico {texto_productos[:90]}",
-        f"decreto arancel IGI vigente DOF SNICE Mexico {texto_productos[:80]}",
-        f"NOM etiquetado RRNA aduana Mexico {texto_productos[:80]}"
+        "Decreto modifica Tarifa Ley Impuestos Generales Importacion Exportacion DOF 25% 35% 50% China Mexico vigente",
+        f"fraccion arancelaria IGI vigente decreto DOF SNICE Mexico {texto_productos[:50]}",
+        f"Acuerdo COFEPRIS fraccion arancelaria aduana registro sanitario Mexico {texto_productos[:50]}"
     ]
     hallazgos = []
     try:
@@ -164,6 +164,9 @@ def mostrar_modulo1(supabase, user):
 
 RESULTADOS DE CONSULTA EN TIEMPO REAL (DOF / SNICE / TIGIE MÉXICO):
 {contexto_web}
+CRITERIO ADUANAL MÉXICO OBLIGATORIO (DECRETOS DOF VIGENTES + ACUERDO SALUD):
+- Arancel IGI vigente: NO uses tasas base históricas de 15% si la fracción está sujeta a los Decretos presidenciales vigentes del DOF que establecieron aranceles de 25%, 35% o 50% a importaciones de países sin tratado comercial (como China). Verifica la tasa vigente en los resultados de búsqueda del DOF/SNICE arriba (por ejemplo, para la fracción 3304.99.99 el arancel vigente es 25% IGI).
+- RRNA / COFEPRIS: Verifica estrictamente si la fracción está listada en el Acuerdo de Salud sujeto a autorización sanitaria previa en aduana. Para cosméticos y maquillaje terminados en la 3304.99.99, NO se exige registro sanitario previo ni permiso previo COFEPRIS en aduana (únicamente cumplimiento de etiqueta NOM-141-SSA1/SCFI-2012).
 
 Analiza esta Sales Confirmation (Contexto adicional: {desc_manual or 'Ninguno'}) basándote en las reglas legales de clasificación de la LIGIE mexicana (Reglas Generales y Complementarias, Notas Explicativas, fracciones de 8 dígitos + NICO de 10 dígitos —por ejemplo, en cosméticos/maquillaje residuales en México la fracción vigente es 3304.99.99 y la NOM sanitaria/comercial es NOM-141-SSA1/SCFI-2012, nunca uses fracciones de otros países como 3304.99.90 ni NOMs derogadas—) y aplica los aranceles IGI vigentes publicados en los Decretos del DOF.
 
