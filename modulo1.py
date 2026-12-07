@@ -216,7 +216,7 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
         st.subheader("🏷️ Paso A: Validación de Previo de Etiqueta")
 
         etiqs_db = supabase.table("etiquetas_operacion").select("*").eq("importacion_id", op["id"]).order("id").execute().data or []
-       if etiqs_db:
+        if etiqs_db:
             st.markdown("### 📋 Matriz de Cumplimiento de Etiquetas y Reclasificación")
             df_et = pd.DataFrame([{
                 "Validada": "✅ OK" if e.get("validada_ok") else "⏳ Pendiente",
