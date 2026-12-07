@@ -286,22 +286,26 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                 barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
                 try:
                     partes_archivo = []
+                    texto_incrustado = ""
                     if f.name.lower().endswith(".pdf"):
                         doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
-                        for num_pag in range(min(len(doc_pdf), 4)):
-                            pix = doc_pdf[num_pag].get_pixmap(dpi=150)
-                            partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(pix.tobytes("jpeg", jpg_quality=80)).decode("utf-8")})
+                        texto_incrustado = "\n".join(p.get_text() for p in doc_pdf).strip()[:2500]
+                        pix = doc_pdf[0].get_pixmap(dpi=100)
+                        partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(pix.tobytes("jpeg", jpg_quality=70)).decode("utf-8")})
                         doc_pdf.close()
                     else:
                         img = Image.open(f).convert("RGB")
-                        img.thumbnail((1500, 1500))
+                        img.thumbnail((950, 950))
                         buf = io.BytesIO()
-                        img.save(buf, format="JPEG", quality=80)
+                        img.save(buf, format="JPEG", quality=70)
                         partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(buf.getvalue()).decode("utf-8")})
 
                     prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
 Dictamen previo de clasificación y NOMs aplicables:
-{op.get('analisis_clasificacion_ia')}
+{str(op.get('analisis_clasificacion_ia'))[:2500]}
+
+Texto detectado en el PDF (si aplica):
+{texto_incrustado or 'Revisar imagen adjunta'}
 
 Audita este arte de etiqueta ({f.name}):
 1. Revisa los ingredientes, materiales y uso real impresos en el arte. Si revelan que la fracción arancelaria o la NOM asignada inicialmente debe cambiar, indícalo en 'alerta_fraccion'.
@@ -310,7 +314,7 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdo
 {{
   "sku_producto": "SKU y nombre del producto",
   "nom_aplicable": "Ej. NOM-141-SSA1/SCFI-2012",
-  "alerta_fraccion": "✅ Sin cambio (Fracción vigente) o 🚨 CAMBIO DE FRACCIÓN: [Anterior] -> [Nueva] (Motivo)",
+  "alerta_fraccion": "✅ Sin cambio (3304.99.99) o 🚨 CAMBIO DE FRACCIÓN: [Anterior] -> [Nueva] (Motivo)",
   "denominacion": "✅ o ❌",
   "contenido_neto": "✅ o ❌",
   "pais_origen": "✅ o ❌",
@@ -320,15 +324,16 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdo
   "observaciones": "Qué corregir puntualmente o Sin observaciones"
 }}"""
                     resp_e = None
+                    ultimo_err_et = ""
                     for intento in range(3):
                         try:
                             resp_e = llamar_ia_vision(partes_archivo + [prompt_e])
                             break
-                        except Exception:
-                            time.sleep(3)
+                        except Exception as err_int:
+                            ultimo_err_et = str(err_int)
+                            time.sleep(8)
                     if not resp_e:
-                        raise RuntimeError("Límite temporal de consultas alcanzado.")
-
+                        raise RuntimeError(ultimo_err_et or "Límite temporal de consultas alcanzado.")
                     txt_json = resp_e.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
                     datos = json.loads(txt_json)
                     supabase.table("etiquetas_operacion").delete().eq("importacion_id", op["id"]).eq("nombre_archivo", f.name).execute()
