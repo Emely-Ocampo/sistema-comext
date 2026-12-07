@@ -6,3 +6,4 @@ openpyxl
 xlrd
 Pillow
 pymupdf
+duckduckgo-search
