@@ -9,13 +9,33 @@ import pandas as pd
 import streamlit as st
 from PIL import Image
 from datetime import datetime
+try:
+    from duckduckgo_search import DDGS
+except Exception:
+    DDGS = None
 
 class RespuestaIA:
     def __init__(self, texto):
         self.text = texto
 
 def extraer_fuentes(resp):
-    return ["Motor IA Groq (Llama 3.3 70B / Llama 4 Vision) — Revisión Normativa y Arancelaria"]
+def buscar_marco_legal_vivo(texto_productos):
+    if not DDGS:
+        return "Búsqueda web no disponible."
+    queries = [
+        f"fraccion arancelaria TIGIE NICO Mexico {texto_productos[:90]}",
+        f"decreto arancel IGI vigente DOF SNICE Mexico {texto_productos[:80]}",
+        f"NOM etiquetado RRNA aduana Mexico {texto_productos[:80]}"
+    ]
+    hallazgos = []
+    try:
+        with DDGS() as ddgs:
+            for q in queries:
+                for r in ddgs.text(q, region="mx-es", max_results=4):
+                    hallazgos.append(f"- [{r.get('title','')}]: {r.get('body','')}")
+    except Exception:
+        pass
+    return "\n".join(hallazgos[:12]) if hallazgos else "Sin resultados web adicionales."
 
 def _llamar_groq(mensajes, es_vision=False):
     api_key = str(st.secrets["GEMINI_API_KEY"]).strip().strip('"').strip("'")
@@ -138,25 +158,29 @@ def mostrar_modulo1(supabase, user):
                     try:
                         folio_final = generar_folio_siguiente(supabase)
                         contenido_doc = preparar_archivo_para_ia(archivo_sc)
-                        prompt_sc = f"""Eres especialista senior en Clasificación Arancelaria y Normas Oficiales Mexicanas (NOMs) para aduanas en México.
-USA OBLIGATORIAMENTE TU HERRAMIENTA DE CONSULTA EN INTERNET EN TIEMPO REAL para verificar las tasas vigentes del IGI (incluyendo decretos y reformas recientes publicadas en el Diario Oficial de la Federación DOF y SNICE, como incrementos arancelarios vigentes de 25% a 35% o 50% en sectores sensibles como juguetes, artículos festivos, textiles, calzado, acero, etc.) y las NOMs vigentes.
+                        contexto_web = buscar_marco_legal_vivo(f"{desc_manual} {str(contenido_doc)[:350]}")
+                        prompt_sc = f"""Eres especialista senior en Clasificación Arancelaria y Normas Oficiales Mexicanas (NOMs) para aduanas en México (LIGIE / TIGIE vigente y Decretos arancelarios del DOF).
 
-Analiza esta Sales Confirmation (Contexto adicional: {desc_manual or 'Ninguno'}).
-IMPORTANTE DE FORMATO: NO incluyas corchetes ni números de referencia como [1.5] dentro del texto ni dentro de las celdas de las tablas; deja las referencias únicamente al final.
+RESULTADOS DE CONSULTA EN TIEMPO REAL (DOF / SNICE / TIGIE MÉXICO):
+{contexto_web}
+
+Analiza esta Sales Confirmation (Contexto adicional: {desc_manual or 'Ninguno'}) basándote en las reglas legales de clasificación de la LIGIE mexicana (Reglas Generales y Complementarias, Notas Explicativas, fracciones de 8 dígitos + NICO de 10 dígitos —por ejemplo, en cosméticos/maquillaje residuales en México la fracción vigente es 3304.99.99 y la NOM sanitaria/comercial es NOM-141-SSA1/SCFI-2012, nunca uses fracciones de otros países como 3304.99.90 ni NOMs derogadas—) y aplica los aranceles IGI vigentes publicados en los Decretos del DOF.
+
+IMPORTANTE DE FORMATO: NO incluyas corchetes ni números de referencia como [1.5] dentro del texto ni dentro de las celdas de las tablas.
 
 Estructura tu dictamen obligatoriamente en estas 4 secciones claras:
 
 ### 1. 📋 Desglose Detallado por Partida / Producto
-Tabla en Markdown con TODAS las partidas: No., SKU, Descripción y Material, Cantidad y Unidad, Precio Unitario, Valor Total, Fracción TIGIE (8 dígitos) + NICO (10 dígitos), % IGI VIGENTE (verificado en DOF/SNICE), NOM de Etiquetado y RRNA/Permisos.
+Tabla en Markdown con TODAS las partidas: No., SKU, Descripción y Material, Cantidad y Unidad, Precio Unitario, Valor Total, Fracción TIGIE (8 dígitos) + NICO (10 dígitos), % IGI VIGENTE en México, NOM de Etiquetado Vigente y RRNA/Permisos.
 
 ### 2. 📦 Agrupación por Fracción Arancelaria (Para Pedimento)
-Agrupa los productos que comparten la misma fracción TIGIE indicando: Fracción + NICO, descripción legal, partidas incluidas, suma total de unidades/peso, valor total agrupado, % IGI vigente y RRNA.
+Agrupa los productos que comparten la misma fracción TIGIE indicando: Fracción + NICO, descripción legal LIGIE, partidas incluidas, suma total de unidades/peso, valor total agrupado, % IGI vigente y RRNA.
 
 ### 3. 🏷️ Agrupación por Norma Oficial Mexicana (NOM) de Etiquetado
-Agrupa los productos cubiertos por la misma NOM indicando: NOM aplicable, partidas incluidas y checklist exacto de datos obligatorios en español.
+Agrupa los productos cubiertos por la misma NOM indicando: NOM vigente aplicable, partidas incluidas y checklist exacto de datos obligatorios en español.
 
 ### 4. ⚠️ Observaciones Críticas y Sustento Legal Vigente
-Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala cualquier alerta aduanal."""
+Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la clasificación."""
 
                         resp = llamar_ia([contenido_doc, prompt_sc])
                         fuentes = extraer_fuentes(resp)
@@ -191,10 +215,11 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
         st.subheader("🏷️ Paso A: Validación de Previo de Etiqueta")
 
         etiqs_db = supabase.table("etiquetas_operacion").select("*").eq("importacion_id", op["id"]).order("id").execute().data or []
-        if etiqs_db:
-            st.markdown("### 📋 Matriz de Cumplimiento de Etiquetas")
+       if etiqs_db:
+            st.markdown("### 📋 Matriz de Cumplimiento de Etiquetas y Reclasificación")
             df_et = pd.DataFrame([{
                 "Validada": "✅ OK" if e.get("validada_ok") else "⏳ Pendiente",
+                "🔄 Reclasificación": e.get("alerta_fraccion") or "✅ Sin cambio",
                 "Archivo": e["nombre_archivo"],
                 "SKU / Producto": e.get("sku_producto") or "",
                 "NOM": e.get("nom_aplicable") or "",
@@ -206,7 +231,13 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
                 "Dictamen IA": e.get("estatus_ia") or "",
                 "Observaciones / Qué Corregir": e.get("observaciones") or ""
             } for e in etiqs_db])
-            st.dataframe(df_et, use_container_width=True, hide_index=True)
+
+            def resaltar_cambio(fila):
+                if "CAMBIO" in str(fila["🔄 Reclasificación"]).upper() or "🚨" in str(fila["🔄 Reclasificación"]):
+                    return ["background-color: #ffe6e6; color: #900000; font-weight: bold"] * len(fila)
+                return [""] * len(fila)
+
+            st.dataframe(df_et.style.apply(resaltar_cambio, axis=1), use_container_width=True, hide_index=True)
 
             pendientes_cumplen = [e for e in etiqs_db if not e.get("validada_ok") and "CUMPLE" in (e.get("estatus_ia") or "").upper()]
             if pendientes_cumplen and st.button(f"✅ Validar OK todas las que cumplen ({len(pendientes_cumplen)}) y enviar al Expediente M2", type="primary"):
@@ -220,6 +251,112 @@ Cita el decreto o reforma del DOF/SNICE que respalda el % IGI asignado y señala
                         "subido_por": user["usuario"]
                     }).execute()
                 st.rerun()
+
+            with st.expander("🔘 Validar o Rechazar Etiqueta Individualmente", expanded=True):
+                for e in etiqs_db:
+                    col1, col2, col3 = st.columns([3, 2, 1.5])
+                    alerta_txt = e.get("alerta_fraccion") or ""
+                    if "CAMBIO" in alerta_txt.upper() or "🚨" in alerta_txt:
+                        col1.markdown(f":red[**{e['nombre_archivo']}** — {e.get('sku_producto') or ''} ({alerta_txt})]")
+                    else:
+                        col1.markdown(f"**{e['nombre_archivo']}** — {e.get('sku_producto') or ''}")
+                    col2.caption(f"{e.get('estatus_ia') or ''} | {e.get('observaciones') or 'Sin observaciones'}")
+                    if e.get("validada_ok"):
+                        col3.success("✅ Validada en M2")
+                    else:
+                        if col3.button("✅ Validar OK", key=f"ok_et_{e['id']}", use_container_width=True):
+                            supabase.table("etiquetas_operacion").update({"validada_ok": True, "validada_por": user["usuario"]}).eq("id", e["id"]).execute()
+                            supabase.table("expediente_documentos").insert({
+                                "importacion_id": op["id"],
+                                "categoria": "12. Permisos Previos / Certificados NOM / RRNA (Según Dictamen M1)",
+                                "nombre_archivo": f"[ETIQUETA VALIDADA M1] {e['nombre_archivo']} ({e.get('sku_producto') or ''})",
+                                "no_aplica": False,
+                                "subido_por": user["usuario"]
+                            }).execute()
+                            st.rerun()
+
+        archivos_etiq = st.file_uploader("Sube etiquetas nuevas o corregidas (Imágenes o PDFs)", type=["png", "jpg", "jpeg", "pdf"], accept_multiple_files=True, key="etiq_up")
+        if st.button("🤖 Revisar Etiquetas Subidas con IA", use_container_width=True) and archivos_etiq:
+            barra = st.progress(0, text="Iniciando auditoría visual de etiquetas...")
+            for idx, f in enumerate(archivos_etiq):
+                barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
+                try:
+                    partes_archivo = []
+                    if f.name.lower().endswith(".pdf"):
+                        doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
+                        for num_pag in range(min(len(doc_pdf), 4)):
+                            pix = doc_pdf[num_pag].get_pixmap(dpi=150)
+                            partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(pix.tobytes("jpeg", jpg_quality=80)).decode("utf-8")})
+                        doc_pdf.close()
+                    else:
+                        img = Image.open(f).convert("RGB")
+                        img.thumbnail((1500, 1500))
+                        buf = io.BytesIO()
+                        img.save(buf, format="JPEG", quality=80)
+                        partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(buf.getvalue()).decode("utf-8")})
+
+                    prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
+Dictamen previo de clasificación y NOMs aplicables:
+{op.get('analisis_clasificacion_ia')}
+
+Audita este arte de etiqueta ({f.name}):
+1. Revisa los ingredientes, materiales y uso real impresos en el arte. Si revelan que la fracción arancelaria o la NOM asignada inicialmente debe cambiar, indícalo en 'alerta_fraccion'.
+2. Verifica cada requisito obligatorio en español de la NOM aplicable.
+Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdown) con estas claves exactas:
+{{
+  "sku_producto": "SKU y nombre del producto",
+  "nom_aplicable": "Ej. NOM-141-SSA1/SCFI-2012",
+  "alerta_fraccion": "✅ Sin cambio (Fracción vigente) o 🚨 CAMBIO DE FRACCIÓN: [Anterior] -> [Nueva] (Motivo)",
+  "denominacion": "✅ o ❌",
+  "contenido_neto": "✅ o ❌",
+  "pais_origen": "✅ o ❌",
+  "importador_rfc": "✅ o ❌",
+  "ingredientes_instructivo": "✅ o ❌",
+  "estatus_ia": "✅ CUMPLE o ❌ CORREGIR",
+  "observaciones": "Qué corregir puntualmente o Sin observaciones"
+}}"""
+                    resp_e = None
+                    for intento in range(3):
+                        try:
+                            resp_e = llamar_ia_vision(partes_archivo + [prompt_e])
+                            break
+                        except Exception:
+                            time.sleep(3)
+                    if not resp_e:
+                        raise RuntimeError("Límite temporal de consultas alcanzado.")
+
+                    txt_json = resp_e.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                    datos = json.loads(txt_json)
+                    supabase.table("etiquetas_operacion").delete().eq("importacion_id", op["id"]).eq("nombre_archivo", f.name).execute()
+                    supabase.table("etiquetas_operacion").insert({
+                        "importacion_id": op["id"],
+                        "nombre_archivo": f.name,
+                        "sku_producto": datos.get("sku_producto", ""),
+                        "nom_aplicable": datos.get("nom_aplicable", ""),
+                        "alerta_fraccion": datos.get("alerta_fraccion", "✅ Sin cambio"),
+                        "denominacion": datos.get("denominacion", ""),
+                        "contenido_neto": datos.get("contenido_neto", ""),
+                        "pais_origen": datos.get("pais_origen", ""),
+                        "importador_rfc": datos.get("importador_rfc", ""),
+                        "ingredientes_instructivo": datos.get("ingredientes_instructivo", ""),
+                        "estatus_ia": datos.get("estatus_ia", ""),
+                        "observaciones": datos.get("observaciones", ""),
+                        "validada_ok": False
+                    }).execute()
+                except Exception as err_e:
+                    supabase.table("etiquetas_operacion").insert({
+                        "importacion_id": op["id"],
+                        "nombre_archivo": f.name,
+                        "estatus_ia": "⚠️ REVISAR",
+                        "observaciones": str(err_e)[:180],
+                        "validada_ok": False
+                    }).execute()
+                finally:
+                    gc.collect()
+                    time.sleep(3)
+
+            barra.empty()
+            st.rerun()
 
             with st.expander("🔘 Validar o Rechazar Etiqueta Individualmente", expanded=True):
                 for e in etiqs_db:
