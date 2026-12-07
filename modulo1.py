@@ -47,14 +47,11 @@ def _llamar_groq(mensajes, es_vision=False):
     if r_mod.status_code != 200:
         raise RuntimeError(f"Error llave Groq ({r_mod.status_code}): {r_mod.text[:200]}")
 
-    disponibles = [m["id"] for m in r_mod.json().get("data", [])]
-    if es_vision:
-        candidatos = [m for m in disponibles if "vision" in m or "scout" in m or "maverick" in m]
-    else:
-        preferidos = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "qwen/qwen3-32b", "llama3-70b-8192"]
-        candidatos = [m for m in preferidos if m in disponibles] + [
-            m for m in disponibles if not any(x in m for x in ["whisper", "guard", "tts", "vision", "scout", "maverick"])
-        ]
+   disponibles = [m["id"] for m in r_mod.json().get("data", [])]
+    preferidos = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "qwen/qwen3-32b", "openai/gpt-oss-20b"]
+    candidatos = [m for m in preferidos if m in disponibles] + [
+        m for m in disponibles if not any(x in m for x in ["whisper", "guard", "tts", "orpheus"])
+    ]
 
     if not candidatos:
         raise RuntimeError(f"Sin modelos disponibles en Groq: {disponibles}")
@@ -285,21 +282,20 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
             for idx, f in enumerate(archivos_etiq):
                 barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
                 try:
-                    partes_archivo = []
                     texto_incrustado = ""
                     if f.name.lower().endswith(".pdf"):
                         doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
-                        texto_incrustado = "\n".join(p.get_text() for p in doc_pdf).strip()[:2500]
-                        pix = doc_pdf[0].get_pixmap(dpi=100)
-                        partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(pix.tobytes("jpeg", jpg_quality=70)).decode("utf-8")})
+                        texto_incrustado = "\n".join(p.get_text() for p in doc_pdf).strip()
+                        if len(texto_incrustado) < 40:
+                            import pytesseract
+                            pix = doc_pdf[0].get_pixmap(dpi=200)
+                            img_ocr = Image.open(io.BytesIO(pix.tobytes("png")))
+                            texto_incrustado = pytesseract.image_to_string(img_ocr, lang="spa+eng")
                         doc_pdf.close()
                     else:
+                        import pytesseract
                         img = Image.open(f).convert("RGB")
-                        img.thumbnail((950, 950))
-                        buf = io.BytesIO()
-                        img.save(buf, format="JPEG", quality=70)
-                        partes_archivo.append({"tipo": "imagen", "b64": base64.b64encode(buf.getvalue()).decode("utf-8")})
-
+                        texto_incrustado = pytesseract.image_to_string(img, lang="spa+eng")
                     prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
 Dictamen previo de clasificación y NOMs aplicables:
 {str(op.get('analisis_clasificacion_ia'))[:2200]}
@@ -323,7 +319,7 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdo
   "estatus_ia": "✅ CUMPLE o ❌ CORREGIR",
   "observaciones": "Qué corregir puntualmente o Sin observaciones"
 }}"""
-                    carga_ia = [prompt_e] if len(texto_incrustado) > 40 else (partes_archivo + [prompt_e])
+                    carga_ia = [prompt_e]
                     resp_e = None
                     ultimo_err_et = ""
                     for intento in range(2):
