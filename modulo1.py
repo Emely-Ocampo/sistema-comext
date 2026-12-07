@@ -19,6 +19,7 @@ class RespuestaIA:
         self.text = texto
 
 def extraer_fuentes(resp):
+   return ["DOF / SNICE / LIGIE México (Consulta en tiempo real)"] 
 def buscar_marco_legal_vivo(texto_productos):
     if not DDGS:
         return "Búsqueda web no disponible."
