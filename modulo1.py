@@ -290,19 +290,18 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                         textos_pag = []
                         for num_pag in range(min(len(doc_pdf), 4)):
                             txt_p = doc_pdf[num_pag].get_text().strip()
-                            if len(txt_p) >= 80:
+                            if txt_p:
                                 textos_pag.append(txt_p)
-                            else:
-                                pix = doc_pdf[num_pag].get_pixmap(dpi=160)
-                                img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
-                                textos_pag.append(pytesseract.image_to_string(img_ocr, lang="spa+eng", config="--psm 6"))
-                                if num_pag == 0:
-                                    w, h = img_ocr.size
-                                    franja_inf = ImageOps.invert(img_ocr.crop((0, int(h * 0.65), w, h)))
-                                    textos_pag.append(pytesseract.image_to_string(franja_inf, lang="spa+eng", config="--psm 6"))
-                                    del franja_inf
-                                del pix, img_ocr
-                                gc.collect()
+                            pix = doc_pdf[num_pag].get_pixmap(dpi=160)
+                            img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
+                            textos_pag.append(pytesseract.image_to_string(img_ocr, lang="spa+eng", config="--psm 6"))
+                            if num_pag == 0:
+                                w, h = img_ocr.size
+                                franja_inf = ImageOps.invert(img_ocr.crop((0, int(h * 0.65), w, h)))
+                                textos_pag.append(pytesseract.image_to_string(franja_inf, lang="spa+eng", config="--psm 6"))
+                                del franja_inf
+                            del pix, img_ocr
+                            gc.collect()
                         texto_incrustado = "\n".join(textos_pag).strip()
                         doc_pdf.close()
                     else:
@@ -389,6 +388,7 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves e
                     time.sleep(3)
 
             barra.empty()
+            st.toast(f"✅ Se auditaron {len(archivos_etiq)} etiquetas correctamente", icon="✅")
             st.rerun()
 
         st.divider()
