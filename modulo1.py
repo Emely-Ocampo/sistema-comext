@@ -290,8 +290,8 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                             import pytesseract
                             pix = doc_pdf[0].get_pixmap(dpi=200)
                             img_ocr = Image.open(io.BytesIO(pix.tobytes("png")))
-                            texto_incrustado = pytesseract.image_to_string(img_ocr, lang="spa+eng")
-                        doc_pdf.close()
+                            texto_incrustado = pytesseract.image_to_string(img_ocr, lang="spa+eng")                     
+                            doc_pdf.close()
                     else:
                         import pytesseract
                         img = Image.open(f).convert("RGB")
