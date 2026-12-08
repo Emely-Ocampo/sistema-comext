@@ -288,28 +288,41 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                         texto_incrustado = "\n".join(p.get_text() for p in doc_pdf).strip()
                         if len(texto_incrustado) < 80:
                             import pytesseract
+                            from PIL import ImageOps
                             textos_pag = []
                             for num_pag in range(min(len(doc_pdf), 4)):
-                                pix = doc_pdf[num_pag].get_pixmap(dpi=280)
+                                pix = doc_pdf[num_pag].get_pixmap(dpi=250)
                                 img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
                                 textos_pag.append(pytesseract.image_to_string(img_ocr, lang="spa+eng", config="--psm 6"))
+                                img_inv = ImageOps.invert(img_ocr)
+                                textos_pag.append(pytesseract.image_to_string(img_inv, lang="spa+eng", config="--psm 6"))
                             texto_incrustado = "\n".join(textos_pag).strip()
                         doc_pdf.close()
                     else:
                         import pytesseract
+                        from PIL import ImageOps
                         img = Image.open(f).convert("L")
-                        texto_incrustado = pytesseract.image_to_string(img, lang="spa+eng", config="--psm 6")
-                    prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
+                        t1 = pytesseract.image_to_string(img, lang="spa+eng", config="--psm 6")
+                        t2 = pytesseract.image_to_string(ImageOps.invert(img), lang="spa+eng", config="--psm 6")
+                        texto_incrustado = f"{t1}\n{t2}".strip()
+
+                    prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI-2012, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE).
 Dictamen previo de clasificación y NOMs aplicables:
 {str(op.get('analisis_clasificacion_ia'))[:2200]}
 
 Texto detectado en el arte de la etiqueta ({f.name}):
-{texto_incrustado or 'Sin texto incrustado, revisar imagen adjunta'}
+{texto_incrustado or 'Sin texto incrustado'}
+
+CRITERIOS REALES DE AUDITORÍA NOM-141-SSA1/SCFI-2012 EN ADUANA MÉXICO:
+- Contenido Neto: Es VÁLIDO si aparece el peso/volumen en gramos (g) o mililitros (ml) aunque venga desglosado por cada pieza del juego/kit (ej. "8.78G", "5G", "2G") o acompañado de onzas (OZ), y aunque no diga literalmente las palabras "Contenido Neto".
+- Ingredientes e Instructivo: Es VÁLIDO si lista los ingredientes en español (denominación química/genérica) o en nomenclatura INCI, e incluye instrucciones de uso o precauciones en español.
+- Importador y RFC: Es VÁLIDO si aparecen razón social, domicilio en México y RFC del importador.
+- País de Origen: Es VÁLIDO si dice "HECHO EN CHINA" (o país de origen en español).
 
 Audita esta etiqueta:
 1. Revisa los ingredientes, materiales y uso real del producto. Si revelan que la fracción arancelaria o la NOM asignada inicialmente debe cambiar, indícalo en 'alerta_fraccion'.
-2. Verifica cada requisito obligatorio en español de la NOM aplicable.
-Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdown) con estas claves exactas:
+2. Marca '✅ CUMPLE' si cumple con los 5 elementos obligatorios arriba.
+Responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves exactas:
 {{
   "sku_producto": "SKU y nombre del producto",
   "nom_aplicable": "Ej. NOM-141-SSA1/SCFI-2012",
@@ -334,7 +347,8 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdo
                             time.sleep(5)
                     if not resp_e:
                         raise RuntimeError(ultimo_err_et or "Límite temporal de consultas alcanzado.")
-                    txt_json = resp_e.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                    bruto = resp_e.text.strip()
+                    txt_json = bruto[bruto.find("{"):bruto.rfind("}") + 1]
                     datos = json.loads(txt_json)                    
                     supabase.table("etiquetas_operacion").delete().eq("importacion_id", op["id"]).eq("nombre_archivo", f.name).execute()
                     supabase.table("etiquetas_operacion").insert({
