@@ -285,13 +285,15 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                     texto_incrustado = ""
                     if f.name.lower().endswith(".pdf"):
                         doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
-                        texto_incrustado = "\n".join(p.get_text() for p in doc_pdf).strip()
-                        if len(texto_incrustado) < 80:
-                            import pytesseract
-                            from PIL import ImageOps
-                            textos_pag = []
-                            for num_pag in range(min(len(doc_pdf), 2)):
-                                pix = doc_pdf[num_pag].get_pixmap(dpi=150)
+                        import pytesseract
+                        from PIL import ImageOps
+                        textos_pag = []
+                        for num_pag in range(min(len(doc_pdf), 4)):
+                            txt_p = doc_pdf[num_pag].get_text().strip()
+                            if len(txt_p) >= 80:
+                                textos_pag.append(txt_p)
+                            else:
+                                pix = doc_pdf[num_pag].get_pixmap(dpi=160)
                                 img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
                                 textos_pag.append(pytesseract.image_to_string(img_ocr, lang="spa+eng", config="--psm 6"))
                                 if num_pag == 0:
@@ -301,7 +303,7 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                                     del franja_inf
                                 del pix, img_ocr
                                 gc.collect()
-                            texto_incrustado = "\n".join(textos_pag).strip()
+                        texto_incrustado = "\n".join(textos_pag).strip()
                         doc_pdf.close()
                     else:
                         import pytesseract
