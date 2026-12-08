@@ -290,22 +290,30 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                             import pytesseract
                             from PIL import ImageOps
                             textos_pag = []
-                            for num_pag in range(min(len(doc_pdf), 4)):
-                                pix = doc_pdf[num_pag].get_pixmap(dpi=250)
+                            for num_pag in range(min(len(doc_pdf), 2)):
+                                pix = doc_pdf[num_pag].get_pixmap(dpi=150)
                                 img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
                                 textos_pag.append(pytesseract.image_to_string(img_ocr, lang="spa+eng", config="--psm 6"))
-                                img_inv = ImageOps.invert(img_ocr)
-                                textos_pag.append(pytesseract.image_to_string(img_inv, lang="spa+eng", config="--psm 6"))
+                                if num_pag == 0:
+                                    w, h = img_ocr.size
+                                    franja_inf = ImageOps.invert(img_ocr.crop((0, int(h * 0.65), w, h)))
+                                    textos_pag.append(pytesseract.image_to_string(franja_inf, lang="spa+eng", config="--psm 6"))
+                                    del franja_inf
+                                del pix, img_ocr
+                                gc.collect()
                             texto_incrustado = "\n".join(textos_pag).strip()
                         doc_pdf.close()
                     else:
                         import pytesseract
                         from PIL import ImageOps
                         img = Image.open(f).convert("L")
+                        img.thumbnail((1400, 1400))
                         t1 = pytesseract.image_to_string(img, lang="spa+eng", config="--psm 6")
-                        t2 = pytesseract.image_to_string(ImageOps.invert(img), lang="spa+eng", config="--psm 6")
+                        w, h = img.size
+                        t2 = pytesseract.image_to_string(ImageOps.invert(img.crop((0, int(h * 0.65), w, h))), lang="spa+eng", config="--psm 6")
                         texto_incrustado = f"{t1}\n{t2}".strip()
-
+                        del img
+                        gc.collect()
                     prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI-2012, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE).
 Dictamen previo de clasificación y NOMs aplicables:
 {str(op.get('analisis_clasificacion_ia'))[:2200]}
