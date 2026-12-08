@@ -283,7 +283,7 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                 barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
                 try:
                    texto_incrustado = ""
-                    if f.name.lower().endswith(".pdf"):
+                   if f.name.lower().endswith(".pdf"):
                         doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
                         texto_incrustado = "\n".join(p.get_text() for p in doc_pdf).strip()
                         if len(texto_incrustado) < 80:
