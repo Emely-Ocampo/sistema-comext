@@ -299,7 +299,7 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                         import pytesseract
                         img = Image.open(f).convert("L")
                         texto_incrustado = pytesseract.image_to_string(img, lang="spa+eng", config="--psm 6")
-                    prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
+                     prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
 Dictamen previo de clasificación y NOMs aplicables:
 {str(op.get('analisis_clasificacion_ia'))[:2200]}
 
