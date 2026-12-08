@@ -282,20 +282,23 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
             for idx, f in enumerate(archivos_etiq):
                 barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
                 try:
-                    texto_incrustado = ""
+                   texto_incrustado = ""
                     if f.name.lower().endswith(".pdf"):
                         doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
                         texto_incrustado = "\n".join(p.get_text() for p in doc_pdf).strip()
-                        if len(texto_incrustado) < 40:
+                        if len(texto_incrustado) < 80:
                             import pytesseract
-                            pix = doc_pdf[0].get_pixmap(dpi=200)
-                            img_ocr = Image.open(io.BytesIO(pix.tobytes("png")))
-                            texto_incrustado = pytesseract.image_to_string(img_ocr, lang="spa+eng")                     
-                            doc_pdf.close()
+                            textos_pag = []
+                            for num_pag in range(min(len(doc_pdf), 4)):
+                                pix = doc_pdf[num_pag].get_pixmap(dpi=280)
+                                img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
+                                textos_pag.append(pytesseract.image_to_string(img_ocr, lang="spa+eng", config="--psm 6"))
+                            texto_incrustado = "\n".join(textos_pag).strip()
+                        doc_pdf.close()
                     else:
                         import pytesseract
-                        img = Image.open(f).convert("RGB")
-                        texto_incrustado = pytesseract.image_to_string(img, lang="spa+eng")
+                        img = Image.open(f).convert("L")
+                        texto_incrustado = pytesseract.image_to_string(img, lang="spa+eng", config="--psm 6")
                     prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE, etc.).
 Dictamen previo de clasificación y NOMs aplicables:
 {str(op.get('analisis_clasificacion_ia'))[:2200]}
