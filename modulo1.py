@@ -331,7 +331,7 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra, sin bloques markdo
                             time.sleep(5)
                     if not resp_e:
                         raise RuntimeError(ultimo_err_et or "Límite temporal de consultas alcanzado.")
-                    datos = json.loads(txt_json)
+                    txt_json = resp_e.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
                     supabase.table("etiquetas_operacion").delete().eq("importacion_id", op["id"]).eq("nombre_archivo", f.name).execute()
                     supabase.table("etiquetas_operacion").insert({
                         "importacion_id": op["id"],
