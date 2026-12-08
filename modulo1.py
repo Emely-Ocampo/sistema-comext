@@ -283,37 +283,39 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                 barra.progress((idx + 1) / len(archivos_etiq), text=f"🌐 Auditando ({idx + 1}/{len(archivos_etiq)}): {f.name}...")
                 try:
                     texto_incrustado = ""
+                    import pytesseract
+                    from PIL import ImageOps, ImageFilter
                     if f.name.lower().endswith(".pdf"):
                         doc_pdf = fitz.open(stream=f.read(), filetype="pdf")
-                        import pytesseract
-                        from PIL import ImageOps
                         textos_pag = []
                         for num_pag in range(min(len(doc_pdf), 4)):
                             txt_p = doc_pdf[num_pag].get_text().strip()
                             if txt_p:
-                                textos_pag.append(txt_p)
-                            pix = doc_pdf[num_pag].get_pixmap(dpi=160)
+                                textos_pag.append(f"[Pág {num_pag+1} texto]: {txt_p}")
+                            pix = doc_pdf[num_pag].get_pixmap(dpi=200)
                             img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
-                            textos_pag.append(pytesseract.image_to_string(img_ocr, lang="spa+eng", config="--psm 6"))
-                            if num_pag == 0:
-                                w, h = img_ocr.size
-                                franja_inf = ImageOps.invert(img_ocr.crop((0, int(h * 0.65), w, h)))
-                                textos_pag.append(pytesseract.image_to_string(franja_inf, lang="spa+eng", config="--psm 6"))
-                                del franja_inf
-                            del pix, img_ocr
+                            img_limpia = ImageOps.autocontrast(img_ocr, cutoff=3).filter(ImageFilter.SHARPEN)
+                            textos_pag.append(f"[Pág {num_pag+1} OCR]:\n" + pytesseract.image_to_string(img_limpia, lang="spa+eng", config="--psm 6"))
+                            w, h = img_limpia.size
+                            pie_normal = img_limpia.crop((0, int(h * 0.55), w, h))
+                            textos_pag.append(pytesseract.image_to_string(pie_normal, lang="spa+eng", config="--psm 6"))
+                            pie_inv = ImageOps.invert(pie_normal)
+                            textos_pag.append(pytesseract.image_to_string(pie_inv, lang="spa+eng", config="--psm 6"))
+                            del pix, img_ocr, img_limpia, pie_normal, pie_inv
                             gc.collect()
                         texto_incrustado = "\n".join(textos_pag).strip()
                         doc_pdf.close()
                     else:
-                        import pytesseract
-                        from PIL import ImageOps
                         img = Image.open(f).convert("L")
-                        img.thumbnail((1400, 1400))
-                        t1 = pytesseract.image_to_string(img, lang="spa+eng", config="--psm 6")
-                        w, h = img.size
-                        t2 = pytesseract.image_to_string(ImageOps.invert(img.crop((0, int(h * 0.65), w, h))), lang="spa+eng", config="--psm 6")
-                        texto_incrustado = f"{t1}\n{t2}".strip()
-                        del img
+                        img.thumbnail((1600, 1600))
+                        img_limpia = ImageOps.autocontrast(img, cutoff=3).filter(ImageFilter.SHARPEN)
+                        t1 = pytesseract.image_to_string(img_limpia, lang="spa+eng", config="--psm 6")
+                        w, h = img_limpia.size
+                        pie = img_limpia.crop((0, int(h * 0.55), w, h))
+                        t2 = pytesseract.image_to_string(pie, lang="spa+eng", config="--psm 6")
+                        t3 = pytesseract.image_to_string(ImageOps.invert(pie), lang="spa+eng", config="--psm 6")
+                        texto_incrustado = f"{t1}\n{t2}\n{t3}".strip()
+                        del img, img_limpia, pie
                         gc.collect()
                     prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI-2012, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE).
 Dictamen previo de clasificación y NOMs aplicables:
