@@ -47,7 +47,7 @@ def _llamar_groq(mensajes, es_vision=False):
     if r_mod.status_code != 200:
         raise RuntimeError(f"Error llave Groq ({r_mod.status_code}): {r_mod.text[:200]}")
 
-   disponibles = [m["id"] for m in r_mod.json().get("data", [])]
+    disponibles = [m["id"] for m in r_mod.json().get("data", [])]
     preferidos = ["llama-3.3-70b-versatile", "openai/gpt-oss-120b", "qwen/qwen3-32b", "openai/gpt-oss-20b"]
     candidatos = [m for m in preferidos if m in disponibles] + [
         m for m in disponibles if not any(x in m for x in ["whisper", "guard", "tts", "orpheus"])
