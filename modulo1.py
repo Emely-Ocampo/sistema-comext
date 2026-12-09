@@ -459,7 +459,7 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves e
                             nom_l = arch.name.lower()
                             if nom_l.endswith((".xls", ".xlsx")):
                                 hojas = pd.read_excel(arch, sheet_name=None)
-                                 txt_d = "\n".join(f"--- Hoja: {h} ---\n{df.dropna(how='all').dropna(axis=1, how='all').fillna('').to_string(index=False)}" for h, df in hojas.items())
+                                txt_d = "\n".join(f"--- Hoja: {h} ---\n{df.dropna(how='all').dropna(axis=1, how='all').fillna('').to_string(index=False)}" for h, df in hojas.items())
                             elif nom_l.endswith(".pdf"):
                                 doc_d = fitz.open(stream=arch.read(), filetype="pdf")
                                 txt_d = "\n".join(p.get_text() for p in doc_d).strip()
