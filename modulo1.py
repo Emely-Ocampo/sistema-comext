@@ -452,7 +452,7 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves e
         if (f_inv or f_pkl or f_flt) and st.button("🤖 Extraer montos automáticamente con IA", use_container_width=True):
             with st.spinner("Leyendo Factura, Packing List y Flete..."):
                 textos_docs = []
-                for nom_doc, arch in [("FACTURA COMERCIAL", f_inv), ("PACKING LIST", f_pkl), ("FACTURA DE FLETE", f_flt)]:
+                for nom_doc, arch in [("FACTURA COMERCIAL", f_inv), ("FACTURA DE FLETE", f_flt)]:
                     if arch:
                         txt_d = ""
                         try:
@@ -494,10 +494,14 @@ Responde ÚNICAMENTE un objeto JSON válido con estas claves numéricas:
   "resumen_detectado": "Desglose claro de cada monto tomado (Total mercancía, Flete, LCL charge, Transmisión, etc.)"
 }}"""
                 try:
-                    import re
+                    import re, ast
                     r_imp = llamar_ia([prompt_imp])
                     b_imp = re.sub(r"<think>.*?</think>", "", r_imp.text, flags=re.DOTALL).strip()
-                    d_imp = json.loads(b_imp[b_imp.find("{"):b_imp.rfind("}") + 1])
+                    recorte = b_imp[b_imp.find("{"):b_imp.rfind("}") + 1]
+                    try:
+                        d_imp = json.loads(recorte)
+                    except Exception:
+                        d_imp = ast.literal_eval(recorte)
                     st.session_state["pre_val_merc"] = float(d_imp.get("valor_mercancia", 0.0))
                     st.session_state["pre_flete"] = float(d_imp.get("flete", 0.0))
                     st.session_state["pre_seguro"] = float(d_imp.get("seguro", 0.0))
