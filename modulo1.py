@@ -292,31 +292,63 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                             txt_p = doc_pdf[num_pag].get_text().strip()
                             if txt_p:
                                 textos_pag.append(f"[Pág {num_pag+1} texto]: {txt_p}")
-                            pix = doc_pdf[num_pag].get_pixmap(dpi=200)
+                            pix = doc_pdf[num_pag].get_pixmap(dpi=210)
                             img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
-                            img_limpia = ImageOps.autocontrast(img_ocr, cutoff=3).filter(ImageFilter.SHARPEN)
+                            img_limpia = ImageOps.autocontrast(img_ocr, cutoff=4).filter(ImageFilter.SHARPEN)
                             textos_pag.append(f"[Pág {num_pag+1} OCR]:\n" + pytesseract.image_to_string(img_limpia, lang="spa+eng", config="--psm 6"))
                             w, h = img_limpia.size
-                            pie_normal = img_limpia.crop((0, int(h * 0.55), w, h))
+                            pie_normal = img_limpia.crop((0, int(h * 0.50), w, h))
                             textos_pag.append(pytesseract.image_to_string(pie_normal, lang="spa+eng", config="--psm 6"))
                             pie_inv = ImageOps.invert(pie_normal)
                             textos_pag.append(pytesseract.image_to_string(pie_inv, lang="spa+eng", config="--psm 6"))
-                            del pix, img_ocr, img_limpia, pie_normal, pie_inv
+                            img_rot = img_limpia.rotate(90, expand=True)
+                            textos_pag.append(pytesseract.image_to_string(img_rot, lang="spa+eng", config="--psm 6"))
+                            del pix, img_ocr, img_limpia, pie_normal, pie_inv, img_rot
                             gc.collect()
                         texto_incrustado = "\n".join(textos_pag).strip()
                         doc_pdf.close()
                     else:
                         img = Image.open(f).convert("L")
                         img.thumbnail((1600, 1600))
-                        img_limpia = ImageOps.autocontrast(img, cutoff=3).filter(ImageFilter.SHARPEN)
+                        img_limpia = ImageOps.autocontrast(img, cutoff=4).filter(ImageFilter.SHARPEN)
                         t1 = pytesseract.image_to_string(img_limpia, lang="spa+eng", config="--psm 6")
                         w, h = img_limpia.size
-                        pie = img_limpia.crop((0, int(h * 0.55), w, h))
+                        pie = img_limpia.crop((0, int(h * 0.50), w, h))
                         t2 = pytesseract.image_to_string(pie, lang="spa+eng", config="--psm 6")
                         t3 = pytesseract.image_to_string(ImageOps.invert(pie), lang="spa+eng", config="--psm 6")
-                        texto_incrustado = f"{t1}\n{t2}\n{t3}".strip()
+                        t4 = pytesseract.image_to_string(img_limpia.rotate(90, expand=True), lang="spa+eng", config="--psm 6")
+                        texto_incrustado = f"{t1}\n{t2}\n{t3}\n{t4}".strip()
                         del img, img_limpia, pie
                         gc.collect()
+
+                    prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI-2012, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE).
+Dictamen previo de clasificación y NOMs aplicables:
+{str(op.get('analisis_clasificacion_ia'))[:2200]}
+
+Texto detectado en el arte de la etiqueta ({f.name}):
+{texto_incrustado or 'Sin texto incrustado'}
+
+CRITERIOS REALES DE AUDITORÍA NOM-141-SSA1/SCFI-2012 Y LIGIE MÉXICO:
+- Clasificación Arancelaria (REGLA ESTRICTA): Todo maquillaje facial, pintura en crema/pasta, sangre falsa, kits de caracterización o sets de maquillaje de fantasía pertenecen a la fracción **3304.99.99** (NUNCA los reclasifiques a 3304.10.00 de labiales ni a 3304.20 de ojos). Solo marca cambio de fracción si el producto resulta ser de otra naturaleza aduanal completamente distinta (ej. prenda textil Cap. 61/62 o electrónico Cap. 85).
+- Contenido Neto: Es VÁLIDO si aparece el peso/volumen en gramos (g) o mililitros (ml) aunque venga desglosado por cada pieza del kit (ej. "8.78G", "5G", "2G", "59 ml", "28g") o acompañado de OZ.
+- Ingredientes e Instructivo: Es VÁLIDO si lista los ingredientes en español o nomenclatura INCI, e incluye instrucciones de uso o precauciones en español.
+- Importador y RFC: Es VÁLIDO si aparecen razón social (ej. CARETAS REV), domicilio en México y RFC (ej. CRE7712179M5).
+- País de Origen: Es VÁLIDO si dice "HECHO EN CHINA" (o país de origen en español).
+
+Audita esta etiqueta y responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves exactas:
+{{
+  "sku_producto": "SKU y nombre del producto",
+  "nom_aplicable": "Ej. NOM-141-SSA1/SCFI-2012",
+  "alerta_fraccion": "✅ Sin cambio (3304.99.99) o 🚨 CAMBIO DE FRACCIÓN: [Anterior] -> [Nueva] (Motivo)",
+  "denominacion": "✅ o ❌",
+  "contenido_neto": "✅ o ❌",
+  "pais_origen": "✅ o ❌",
+  "importador_rfc": "✅ o ❌",
+  "ingredientes_instructivo": "✅ o ❌",
+  "estatus_ia": "✅ CUMPLE o ❌ CORREGIR",
+  "observaciones": "Qué corregir puntualmente o Sin observaciones"
+}}"""
+
                     prompt_e = f"""Eres auditor experto en Clasificación Arancelaria (LIGIE/TIGIE México) y Normas Oficiales Mexicanas (NOM-141-SSA1/SCFI-2012, NOM-050-SCFI, NOM-024-SCFI, NOM-004-SE).
 Dictamen previo de clasificación y NOMs aplicables:
 {str(op.get('analisis_clasificacion_ia'))[:2200]}
