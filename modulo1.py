@@ -304,7 +304,7 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                             pie_bn = img_pie.point(lambda p: 255 if p > 135 else 0)
                             textos_pag.append(pytesseract.image_to_string(pie_bn, lang="spa+eng", config="--psm 6"))
                             pie_inv_bn = ImageOps.invert(img_pie).point(lambda p: 255 if p > 135 else 0)
-                            textos_pag.append(pytesseract.image_to_string(pie_inv_bn, lang="spa+eng", config="--psm 6"))
+                            textos_pag.append(pytesseract.image_to_string(pie_inv_bn, lang="spa+eng", config="--psm 11")) 
                             del pix_pie, img_pie, pie_bn, pie_inv_bn
                             gc.collect()
                         texto_incrustado = "\n".join(textos_pag).strip()
