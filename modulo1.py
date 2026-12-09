@@ -454,11 +454,26 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves e
                 textos_docs = []
                 for nom_doc, arch in [("FACTURA COMERCIAL", f_inv), ("PACKING LIST", f_pkl), ("FACTURA DE FLETE", f_flt)]:
                     if arch:
+                        txt_d = ""
                         try:
-                            txt_d = extraer_texto_archivo(arch)
-                        except Exception:
-                            txt_d = ""
-                        textos_docs.append(f"=== {nom_doc} ({arch.name}) ===\n{str(txt_d)[:3500]}")
+                            nom_l = arch.name.lower()
+                            if nom_l.endswith((".xls", ".xlsx")):
+                                hojas = pd.read_excel(arch, sheet_name=None)
+                                txt_d = "\n".join(f"--- Hoja: {h} ---\n{df.dropna(how='all').to_string(index=False)}" for h, df in hojas.items())
+                            elif nom_l.endswith(".pdf"):
+                                doc_d = fitz.open(stream=arch.read(), filetype="pdf")
+                                txt_d = "\n".join(p.get_text() for p in doc_d).strip()
+                                if len(txt_d) < 40:
+                                    import pytesseract
+                                    pix_d = doc_d[0].get_pixmap(dpi=180)
+                                    txt_d = pytesseract.image_to_string(Image.open(io.BytesIO(pix_d.tobytes("png"))).convert("L"), lang="spa+eng")
+                                doc_d.close()
+                            else:
+                                import pytesseract
+                                txt_d = pytesseract.image_to_string(Image.open(arch).convert("L"), lang="spa+eng")
+                        except Exception as e_doc:
+                            txt_d = f"Error leyendo archivo: {e_doc}"
+                        textos_docs.append(f"=== {nom_doc} ({arch.name}) ===\n{txt_d[:4500]}")
                 prompt_imp = f"""Eres analista de comercio exterior. Extrae de estos documentos los montos totales en USD para el cálculo de impuestos aduanales en México (Incoterm FOB/CIF/EXW según corresponda).
 Documentos:
 {chr(10).join(textos_docs)}
