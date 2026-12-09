@@ -90,8 +90,10 @@ def mostrar_modulo2(supabase, user):
                 )
                 if files_up and col_c.button(f"⬆️ Guardar ({len(files_up)})", key=f"btn_{cat}"):
                     for f in files_up:
-                        ruta = f"{op['referencia']}/{datetime.now().strftime('%Y%m%d%H%M%S')}_{f.name}"
-                        supabase.storage.from_("expedientes").upload(ruta, f.getvalue(), {"content-type": f.type})
+                        import re
+                        nombre_limpio = re.sub(r"[^a-zA-Z0-9._-]", "_", f.name)
+                        ruta = f"{op['referencia']}/{datetime.now().strftime('%Y%m%d%H%M%S')}_{nombre_limpio}"
+                        supabase.storage.from_("expedientes").upload(ruta, f.getvalue(), {"content-type": f.type or "application/octet-stream", "upsert": "true"})
                         supabase.table("expediente_documentos").insert({
                             "importacion_id": op["id"], "categoria": cat, "nombre_archivo": f.name,
                             "ruta_storage": ruta, "no_aplica": False, "subido_por": user["usuario"]
