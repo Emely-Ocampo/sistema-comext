@@ -459,7 +459,7 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves e
                             nom_l = arch.name.lower()
                             if nom_l.endswith((".xls", ".xlsx")):
                                 hojas = pd.read_excel(arch, sheet_name=None)
-                                txt_d = "\n".join(f"--- Hoja: {h} ---\n{df.dropna(how='all').to_string(index=False)}" for h, df in hojas.items())
+                                 txt_d = "\n".join(f"--- Hoja: {h} ---\n{df.dropna(how='all').dropna(axis=1, how='all').fillna('').to_string(index=False)}" for h, df in hojas.items())
                             elif nom_l.endswith(".pdf"):
                                 doc_d = fitz.open(stream=arch.read(), filetype="pdf")
                                 txt_d = "\n".join(p.get_text() for p in doc_d).strip()
@@ -494,8 +494,9 @@ Responde ÚNICAMENTE un objeto JSON válido con estas claves numéricas:
   "resumen_detectado": "Desglose claro de cada monto tomado (Total mercancía, Flete, LCL charge, Transmisión, etc.)"
 }}"""
                 try:
+                    import re
                     r_imp = llamar_ia([prompt_imp])
-                    b_imp = r_imp.text.strip()
+                    b_imp = re.sub(r"<think>.*?</think>", "", r_imp.text, flags=re.DOTALL).strip()
                     d_imp = json.loads(b_imp[b_imp.find("{"):b_imp.rfind("}") + 1])
                     st.session_state["pre_val_merc"] = float(d_imp.get("valor_mercancia", 0.0))
                     st.session_state["pre_flete"] = float(d_imp.get("flete", 0.0))
