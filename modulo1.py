@@ -492,22 +492,22 @@ Responde ÚNICAMENTE un objeto JSON válido con estas claves numéricas (usa 0.0
             t1, t2 = st.columns(2)
             tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 18.20))
             tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 25.0))
-                if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
-                    va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
-                    igi = va_mxn * (tasa_igi / 100.0)
-                    dta = va_mxn * 0.008
-                    prv = 340.0
-                    iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
-                    total = igi + dta + prv + iva
-                    supabase.table("importaciones").update({
-                        "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
-                        "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
-                        "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
-                    }).eq("id", op["id"]).execute()
-                    st.success(f"Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
-                    m1, m2, m3, m4, m5 = st.columns(5)
-                    m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
-                    m2.metric("IGI", f"${igi:,.2f}")
-                    m3.metric("DTA", f"${dta:,.2f}")
-                    m4.metric("PRV", f"${prv:,.2f}")
-                    m5.metric("IVA", f"${iva:,.2f}")
+            if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
+                va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
+                igi = va_mxn * (tasa_igi / 100.0)
+                dta = va_mxn * 0.008
+                prv = 340.0
+                iva = (va_mxn + igi + dta) * 0.16 if op["regimen"] == "DEFINITIVA" else 0.0
+                total = igi + dta + prv + iva
+                supabase.table("importaciones").update({
+                    "valor_mercancia_ext": val_merc, "flete_ext": val_flete, "seguro_ext": val_seg,
+                    "otros_incrementables_ext": val_otros, "tipo_cambio": tc, "tasa_igi_pct": tasa_igi,
+                    "impuestos_estimados_mxn": round(total, 2), "estatus_modulo1": "PRE-COSTEO CALCULADO"
+                }).eq("id", op["id"]).execute()
+                st.success(f"Monto Estimado a Pagar en Aduana: ${total:,.2f} MXN")
+                m1, m2, m3, m4, m5 = st.columns(5)
+                m1.metric("Valor Aduana", f"${va_mxn:,.2f}")
+                m2.metric("IGI", f"${igi:,.2f}")
+                m3.metric("DTA", f"${dta:,.2f}")
+                m4.metric("PRV", f"${prv:,.2f}")
+                m5.metric("IVA", f"${iva:,.2f}")
