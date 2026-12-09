@@ -473,18 +473,25 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves e
                                 txt_d = pytesseract.image_to_string(Image.open(arch).convert("L"), lang="spa+eng")
                         except Exception as e_doc:
                             txt_d = f"Error leyendo archivo: {e_doc}"
-                        textos_docs.append(f"=== {nom_doc} ({arch.name}) ===\n{txt_d[:4500]}")
-                prompt_imp = f"""Eres analista de comercio exterior. Extrae de estos documentos los montos totales en USD para el cálculo de impuestos aduanales en México (Incoterm FOB/CIF/EXW según corresponda).
+                        textos_docs.append(f"=== {nom_doc} ({arch.name}) ===\n{txt_d[:14000]}")
+                prompt_imp = f"""Eres especialista en Valoración Aduanera en México (Artículos 64, 65 y 66 de la Ley Aduanera).
+Extrae de estos documentos los montos exactos en USD para calcular la Base Gravable (Valor en Aduana):
 Documentos:
 {chr(10).join(textos_docs)}
 
-Responde ÚNICAMENTE un objeto JSON válido con estas claves numéricas (usa 0.0 si no aparece):
+REGLAS ESTRICTAS DE EXTRACCIÓN:
+1. valor_mercancia: Toma el TOTAL COMERCIAL DE LA MERCANCÍA de la factura (ej. fila 'total' de mercancías antes de restar anticipos como '30% deposit' o 'balance'). Si hay descuento comercial directo aplicable al total, menciónalo en el resumen.
+2. flete: Toma el monto del flete internacional principal de la factura de flete.
+3. seguro: Toma el seguro internacional si aparece; si no, 0.0.
+4. otros_incrementables: Suma TODOS los cargos adicionales en origen o previos al arribo a México que aparezcan tanto en la Factura Comercial (ej. 'extra LCL charge', embalaje, manejo en origen) como en la Factura de Flete (ej. 'cargo de transmisión', AMS/ISF, BL fee, gastos en origen).
+
+Responde ÚNICAMENTE un objeto JSON válido con estas claves numéricas:
 {{
   "valor_mercancia": 0.0,
   "flete": 0.0,
   "seguro": 0.0,
   "otros_incrementables": 0.0,
-  "resumen_detectado": "Breve nota de Incoterm, moneda y datos clave detectados"
+  "resumen_detectado": "Desglose claro de cada monto tomado (Total mercancía, Flete, LCL charge, Transmisión, etc.)"
 }}"""
                 try:
                     r_imp = llamar_ia([prompt_imp])
