@@ -292,18 +292,20 @@ Cita la nota explicativa LIGIE, decreto del DOF y NOM vigente que respalda la cl
                             txt_p = doc_pdf[num_pag].get_text().strip()
                             if txt_p:
                                 textos_pag.append(f"[Pág {num_pag+1} texto]: {txt_p}")
-                            pix = doc_pdf[num_pag].get_pixmap(dpi=210)
+                            pix = doc_pdf[num_pag].get_pixmap(dpi=190)
                             img_ocr = Image.open(io.BytesIO(pix.tobytes("png"))).convert("L")
                             img_limpia = ImageOps.autocontrast(img_ocr, cutoff=4).filter(ImageFilter.SHARPEN)
                             textos_pag.append(f"[Pág {num_pag+1} OCR]:\n" + pytesseract.image_to_string(img_limpia, lang="spa+eng", config="--psm 6"))
-                            w, h = img_limpia.size
-                            pie_normal = img_limpia.crop((0, int(h * 0.50), w, h))
-                            textos_pag.append(pytesseract.image_to_string(pie_normal, lang="spa+eng", config="--psm 6"))
-                            pie_inv = ImageOps.invert(pie_normal)
-                            textos_pag.append(pytesseract.image_to_string(pie_inv, lang="spa+eng", config="--psm 6"))
-                            img_rot = img_limpia.rotate(90, expand=True)
-                            textos_pag.append(pytesseract.image_to_string(img_rot, lang="spa+eng", config="--psm 6"))
-                            del pix, img_ocr, img_limpia, pie_normal, pie_inv, img_rot
+                            del pix, img_ocr, img_limpia
+
+                            rect_pie = fitz.Rect(0, doc_pdf[num_pag].rect.height * 0.70, doc_pdf[num_pag].rect.width, doc_pdf[num_pag].rect.height)
+                            pix_pie = doc_pdf[num_pag].get_pixmap(dpi=300, clip=rect_pie)
+                            img_pie = Image.open(io.BytesIO(pix_pie.tobytes("png"))).convert("L")
+                            pie_bn = img_pie.point(lambda p: 255 if p > 135 else 0)
+                            textos_pag.append(pytesseract.image_to_string(pie_bn, lang="spa+eng", config="--psm 6"))
+                            pie_inv_bn = ImageOps.invert(img_pie).point(lambda p: 255 if p > 135 else 0)
+                            textos_pag.append(pytesseract.image_to_string(pie_inv_bn, lang="spa+eng", config="--psm 6"))
+                            del pix_pie, img_pie, pie_bn, pie_inv_bn
                             gc.collect()
                         texto_incrustado = "\n".join(textos_pag).strip()
                         doc_pdf.close()
