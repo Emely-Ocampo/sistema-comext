@@ -444,21 +444,54 @@ Responde ÚNICAMENTE un objeto JSON válido (sin texto extra) con estas claves e
         if op.get("etiqueta_aprobada"):
             st.divider()
             st.subheader("🧮 Paso B: Documentos y Cálculo de Impuestos Estimados")
-            c1, c2, c3 = st.columns(3)
-            c1.file_uploader("1. Factura Comercial", type=["pdf", "png", "jpg", "xlsx"], key="f1")
-            c2.file_uploader("2. Packing List", type=["pdf", "png", "jpg", "xlsx"], key="f2")
-            c3.file_uploader("3. Factura de Flete", type=["pdf", "png", "jpg", "xlsx"], key="f3")
+        c1, c2, c3 = st.columns(3)
+        f_inv = c1.file_uploader("1. Factura Comercial", type=["pdf", "png", "jpg", "jpeg", "xlsx", "xls", "csv"], key="f1")
+        f_pkl = c2.file_uploader("2. Packing List", type=["pdf", "png", "jpg", "jpeg", "xlsx", "xls", "csv"], key="f2")
+        f_flt = c3.file_uploader("3. Factura de Flete", type=["pdf", "png", "jpg", "jpeg", "xlsx", "xls", "csv"], key="f3")
 
-            with st.form("form_impuestos"):
-                v1, v2, v3, v4 = st.columns(4)
-                val_merc = v1.number_input(f"Valor Mercancía ({op['moneda']})", min_value=0.0, value=float(op.get("valor_mercancia_ext") or 0.0))
-                val_flete = v2.number_input(f"Flete ({op['moneda']})", min_value=0.0, value=float(op.get("flete_ext") or 0.0))
-                val_seg = v3.number_input(f"Seguro ({op['moneda']})", min_value=0.0, value=float(op.get("seguro_ext") or 0.0))
-                val_otros = v4.number_input(f"Otros Incrementables ({op['moneda']})", min_value=0.0, value=float(op.get("otros_incrementables_ext") or 0.0))
-                t1, t2 = st.columns(2)
-                tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 20.20))
-                tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 0.0))
+        if (f_inv or f_pkl or f_flt) and st.button("🤖 Extraer montos automáticamente con IA", use_container_width=True):
+            with st.spinner("Leyendo Factura, Packing List y Flete..."):
+                textos_docs = []
+                for nom_doc, arch in [("FACTURA COMERCIAL", f_inv), ("PACKING LIST", f_pkl), ("FACTURA DE FLETE", f_flt)]:
+                    if arch:
+                        try:
+                            txt_d = extraer_texto_archivo(arch)
+                        except Exception:
+                            txt_d = ""
+                        textos_docs.append(f"=== {nom_doc} ({arch.name}) ===\n{str(txt_d)[:3500]}")
+                prompt_imp = f"""Eres analista de comercio exterior. Extrae de estos documentos los montos totales en USD para el cálculo de impuestos aduanales en México (Incoterm FOB/CIF/EXW según corresponda).
+Documentos:
+{chr(10).join(textos_docs)}
 
+Responde ÚNICAMENTE un objeto JSON válido con estas claves numéricas (usa 0.0 si no aparece):
+{{
+  "valor_mercancia": 0.0,
+  "flete": 0.0,
+  "seguro": 0.0,
+  "otros_incrementables": 0.0,
+  "resumen_detectado": "Breve nota de Incoterm, moneda y datos clave detectados"
+}}"""
+                try:
+                    r_imp = llamar_ia([prompt_imp])
+                    b_imp = r_imp.text.strip()
+                    d_imp = json.loads(b_imp[b_imp.find("{"):b_imp.rfind("}") + 1])
+                    st.session_state["pre_val_merc"] = float(d_imp.get("valor_mercancia", 0.0))
+                    st.session_state["pre_flete"] = float(d_imp.get("flete", 0.0))
+                    st.session_state["pre_seguro"] = float(d_imp.get("seguro", 0.0))
+                    st.session_state["pre_otros"] = float(d_imp.get("otros_incrementables", 0.0))
+                    st.info(f"📊 **Datos extraídos:** {d_imp.get('resumen_detectado', 'Montos cargados en las casillas de abajo.')}")
+                except Exception as err_imp:
+                    st.warning(f"No se pudieron leer automáticamente todos los archivos ({err_imp}); puedes capturar los montos manualmente abajo.")
+
+        with st.form("form_impuestos"):
+            v1, v2, v3, v4 = st.columns(4)
+            val_merc = v1.number_input(f"Valor Mercancía ({op['moneda']})", min_value=0.0, value=float(st.session_state.get("pre_val_merc", op.get("valor_mercancia_ext") or 0.0)))
+            val_flete = v2.number_input(f"Flete ({op['moneda']})", min_value=0.0, value=float(st.session_state.get("pre_flete", op.get("flete_ext") or 0.0)))
+            val_seg = v3.number_input(f"Seguro ({op['moneda']})", min_value=0.0, value=float(st.session_state.get("pre_seguro", op.get("seguro_ext") or 0.0)))
+            val_otros = v4.number_input(f"Otros Incrementables ({op['moneda']})", min_value=0.0, value=float(st.session_state.get("pre_otros", op.get("otros_incrementables_ext") or 0.0)))
+            t1, t2 = st.columns(2)
+            tc = t1.number_input("Tipo de Cambio (MXN)", min_value=1.0, value=float(op.get("tipo_cambio") or 18.20))
+            tasa_igi = t2.number_input("% Arancel IGI", min_value=0.0, max_value=100.0, value=float(op.get("tasa_igi_pct") or 25.0))
                 if st.form_submit_button("💰 Calcular Impuestos Estimados", use_container_width=True):
                     va_mxn = (val_merc + val_flete + val_seg + val_otros) * tc
                     igi = va_mxn * (tasa_igi / 100.0)
