@@ -105,24 +105,26 @@ Responde ÚNICAMENTE un arreglo JSON válido con objetos con estas claves exacta
 
     st.divider()
     st.subheader("🧾 2. Impuestos Pagados en Pedimento y Gastos Reales de Importación (MXN)")
-    st.caption("Nota: El IVA acreditable no se suma al costo del inventario; aquí se prorratean únicamente los costos y contribuciones no recuperables.")
 
-    tc_default = float(op.get("tipo_cambio") or 18.50)
+    tc_default = float(op.get("tipo_cambio") or 18.5000)
     igi_default = float(op.get("igi_mxn") or 0.0)
     dta_default = float(op.get("dta_mxn") or 0.0)
     prv_default = float(op.get("prv_mxn") or 290.0)
+    iva_default = float(op.get("iva_mxn") or 0.0)
 
-    g1, g2, g3, g4 = st.columns(4)
-    tc_real = g1.number_input("Tipo de Cambio Pedimento (MXN)", min_value=1.0, value=tc_default, step=0.01)
+    g1, g2, g3, g4, g5 = st.columns(5)
+    tc_real = g1.number_input("Tipo de Cambio Pedimento (MXN)", min_value=1.0, value=tc_default, step=0.0001, format="%.4f")
     igi_real = g2.number_input("IGI Pagado (MXN)", min_value=0.0, value=igi_default, step=10.0)
     dta_real = g3.number_input("DTA Pagado (MXN)", min_value=0.0, value=dta_default, step=10.0)
-    prv_real = g4.number_input("PRV + Prevalidación (MXN)", min_value=0.0, value=prv_default, step=10.0)
+    prv_real = g4.number_input("PRV / Prevalidación (MXN)", min_value=0.0, value=prv_default, step=10.0)
+    iva_prv_real = g5.number_input("IVA Prevalidación (MXN)", min_value=0.0, value=round(prv_default * 0.16, 2), step=1.0)
 
-    g5, g6, g7, g8 = st.columns(4)
-    flete_mxn = g5.number_input("Flete Internacional + LCL (MXN)", min_value=0.0, value=0.0, step=100.0)
-    maniobras_mxn = g6.number_input("Maniobras / Puerto / Almacenaje (MXN)", min_value=0.0, value=0.0, step=100.0)
-    honorarios_mxn = g7.number_input("Cuenta Gastos Agente Aduanal (MXN)", min_value=0.0, value=0.0, step=100.0)
-    flete_nac_mxn = g8.number_input("Transporte Nacional y Otros (MXN)", min_value=0.0, value=0.0, step=100.0)
+    g6, g7, g8, g9, g10 = st.columns(5)
+    iva_ped_real = g6.number_input("IVA Pedimento (MXN)", min_value=0.0, value=iva_default, step=10.0)
+    flete_mxn = g7.number_input("Flete Internacional + LCL (MXN)", min_value=0.0, value=0.0, step=100.0)
+    maniobras_mxn = g8.number_input("Maniobras / Puerto / Almacenaje (MXN)", min_value=0.0, value=0.0, step=100.0)
+    honorarios_mxn = g9.number_input("Cuenta Gastos Agente Aduanal (MXN)", min_value=0.0, value=0.0, step=100.0)
+    flete_nac_mxn = g10.number_input("Transporte Nacional y Otros (MXN)", min_value=0.0, value=0.0, step=100.0)
 
     if st.button("🧮 Calcular Prorrateo y Costo Real Aterrizado por SKU", type="primary", use_container_width=True):
         df_calc = df_edit.copy()
@@ -142,7 +144,10 @@ Responde ÚNICAMENTE un arreglo JSON válido con objetos con estas claves exacta
             st.error("El valor total de las partidas debe ser mayor a 0.")
             return
 
-        total_gastos_mxn = igi_real + dta_real + prv_real + flete_mxn + maniobras_mxn + honorarios_mxn + flete_nac_mxn
+        total_gastos_mxn = (
+            igi_real + dta_real + prv_real + iva_prv_real + iva_ped_real
+            + flete_mxn + maniobras_mxn + honorarios_mxn + flete_nac_mxn
+        )
         df_calc["Participacion_%"] = (df_calc["Total_FOB_MXN"] / suma_fob_mxn) * 100
         df_calc["Gastos_Prorrateados_MXN"] = (df_calc["Total_FOB_MXN"] / suma_fob_mxn) * total_gastos_mxn
         df_calc["Costo_Total_Aterrizado_MXN"] = df_calc["Total_FOB_MXN"] + df_calc["Gastos_Prorrateados_MXN"]
