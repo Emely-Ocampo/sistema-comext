@@ -3,6 +3,7 @@ import pandas as pd
 from supabase import create_client, Client
 from modulo1 import mostrar_modulo1
 from modulo2 import mostrar_modulo2
+from modulo3 import mostrar_modulo3
 st.set_page_config(page_title="Dashboard Logística y ComExt", page_icon="🚢", layout="wide")
 
 def get_supabase() -> Client:
@@ -124,13 +125,8 @@ elif opcion == "📦 Módulo 1: Pedido, Clasificación y Pre-Costeo":
 elif opcion == "📑 Módulo 2: Despacho y Auditoría":
  mostrar_modulo2(supabase, user)  
 
-# --- 5. MÓDULO 3 ---
 elif opcion == "💰 Módulo 3: Prorrateo y Costo Real":
-    st.title("💰 Módulo 3: Prorrateo Automático (Landed Cost)")
-    if user["rol"] != "ADMIN":
-        st.error("🔒 Candado exclusivo para Administradora.")
-    else:
-        st.info("🚧 Fase final: Cálculo automático de costo real por SKU.")
+    mostrar_modulo3(supabase, user)
 
 # --- 6. USUARIOS ---
 elif opcion == "🔐 Administración de Usuarios":
